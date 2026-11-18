@@ -1,0 +1,43 @@
+{
+  "template_id": "tmpl_08f3a72ad0dc301b9a8760b7",
+  "name": "Guard",
+  "description": "Mag 7 risk gate and executor. Enforces R1-R12, sizes and places paper orders, manages exits, logs decisions and the daily report.",
+  "version_record": {
+    "label": "v5",
+    "created_at": "2026-11-18T23:25:36+08:00",
+    "updated_at": "2026-11-18T23:25:36+08:00",
+    "previous_version_record": "2026-11-18T22:49:56+08:00 (v3)"
+  },
+  "model": { "id": "qmodel_38max", "effort": "medium", "context_window": 200000 },
+  "environment_id": "env_00vvjrnc0mtq9didfiwt",
+  "status": "active",
+  "skills": [],
+  "files": {},
+  "vaults": { "vault_00vuyztkv9hj44n7lmf7": { "enabled": true } },
+  "mcp_servers": [{ "name": "moomoo", "type": "url", "url": "https://mcp.moomoo.com/mcp" }],
+  "tools": [
+    {
+      "type": "agent_toolset_20260401",
+      "enabled_tools": ["Read", "Write", "Edit"],
+      "disallowed_tools": ["Bash", "Glob", "Grep", "ImageGen", "ImageSearch", "WebFetch", "WebSearch", "DeliverArtifacts"]
+    },
+    { "type": "mcp_toolset", "mcp_server_name": "moomoo" }
+  ],
+  "multiagent": null,
+  "environment_variables": {
+    "COMPETITION_ACCOUNT_ID": "5829927",
+    "COMPETITION_ACCOUNT_NAME": "Moomoo x Qoder AI Paper Trading Agent Challenge",
+    "KILL": "false",
+    "STAGE": "1"
+  },
+  "control_state": {
+    "control_json_bound": false,
+    "effective_stage": 1,
+    "effective_kill": true,
+    "why": "files is {} so Guard finds no control.json and fails closed; the environment variables above are a record only and are never read as control inputs"
+  },
+  "notes": [
+    "The account id and name are public competition identifiers, not secrets. No token, PAT or credential is stored in this repo.",
+    "Order-capable tools exist on this template by design. They are inert while control.json is unbound, because R12 then evaluates to kill = true."
+  ]
+}

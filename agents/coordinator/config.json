@@ -1,0 +1,38 @@
+{
+  "template_id": "tmpl_5394b0ccf0c5de70b541ed70",
+  "name": "Coordinator",
+  "description": "Slack-facing coordinator: relays Scout's proposals to Guard unchanged, forwards human replies verbatim, posts Guard's output to Slack. Never approves, never trades.",
+  "version_record": {
+    "label": "v1 (files-unbind revision)",
+    "created_at": "2026-11-18T23:32:15+08:00",
+    "updated_at": "2026-11-18T23:32:15+08:00",
+    "first_created_at": "2026-11-18T23:25:29+08:00"
+  },
+  "model": { "id": "qfmodel", "effort": "medium", "context_window": 200000 },
+  "environment_id": "env_00vvjrnc0mtq9didfiwt",
+  "status": "active",
+  "skills": [],
+  "files": {},
+  "vaults": {},
+  "mcp_servers": [],
+  "tools": [
+    {
+      "type": "agent_toolset_20260401",
+      "enabled_tools": [],
+      "disallowed_tools": ["Bash", "DeliverArtifacts", "Edit", "Glob", "Grep", "ImageGen", "ImageSearch", "Read", "WebFetch", "WebSearch", "Write"]
+    }
+  ],
+  "multiagent": {
+    "type": "coordinator",
+    "agents": [
+      { "type": "agent", "name": "Scout", "template_id": "tmpl_c772eb2527667a9b38011288" },
+      { "type": "agent", "name": "Guard", "template_id": "tmpl_08f3a72ad0dc301b9a8760b7" }
+    ]
+  },
+  "environment_variables": {},
+  "notes": [
+    "Zero tools on purpose: the coordinator cannot read a quote, an account or a file, so it cannot fabricate market data or approve anything.",
+    "Forward multiagent binds children by name and template_id only; versions cannot be pinned there, so the child version pins are their version-record timestamps in agents/scout/config.json and agents/guard/config.json.",
+    "file_00vvlnlvug6pt3dswcqt (a control.json with kill=false) was bound here at creation as leftover from the Guard v3 binding and was unbound at 23:32:15 SGT. No kill=false control file is bound to any template."
+  ]
+}

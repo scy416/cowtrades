@@ -1,0 +1,33 @@
+{
+  "template_id": "tmpl_c772eb2527667a9b38011288",
+  "name": "Scout",
+  "description": "Mag 7 opening-range breakout proposer. Read-only; proposes BUY/HOLD with dated evidence; never places orders.",
+  "version_record": {
+    "label": "v5",
+    "created_at": "2026-11-18T23:32:24+08:00",
+    "updated_at": "2026-11-18T23:32:24+08:00",
+    "previous_version_record": "2026-11-18T23:12:04+08:00 (v4)"
+  },
+  "model": { "id": "qfmodel", "effort": "medium", "context_window": 200000 },
+  "environment_id": "env_00vvjrnc0mtq9didfiwt",
+  "status": "active",
+  "skills": [],
+  "files": {},
+  "vaults": { "vault_00vuyztkv9hj44n7lmf7": { "enabled": true } },
+  "mcp_servers": [{ "name": "moomoo", "type": "url", "url": "https://mcp.moomoo.com/mcp" }],
+  "tools": [
+    {
+      "type": "agent_toolset_20260401",
+      "enabled_tools": ["Read", "Glob", "Grep"],
+      "disallowed_tools": ["Bash", "Write", "Edit", "ImageGen", "ImageSearch", "WebFetch", "WebSearch", "DeliverArtifacts"]
+    },
+    { "type": "mcp_toolset", "mcp_server_name": "moomoo" }
+  ],
+  "multiagent": null,
+  "environment_variables": { "KILL": "false", "STAGE": "1" },
+  "notes": [
+    "Read-only by construction: no Bash, no Write, no Edit, and the prompt bans every order-capable MCP tool.",
+    "KILL and STAGE are a record of intent only; Scout has no control input.",
+    "The moomoo MCP is authorized through the Vault; no token, PAT or credential is stored in this repo."
+  ]
+}
