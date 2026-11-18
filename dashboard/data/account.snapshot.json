@@ -10,10 +10,12 @@
   "equity": 100000,
   "cash": 100000,
   "day_pnl": 0,
-  "peak_equity": null,
+  "peak_equity": 100000,
+  "peak_equity_basis": "Guard v6 R10: max($100,000 starting capital, live equity 100000, highest equity in logs/decisions.jsonl — none present) = 100000",
+  "drawdown_pct": 0,
   "positions": [],
   "open_orders": [],
   "orders_today": 0,
   "entries_today": 0,
-  "note": "Static snapshot written by hand from a read-only Guard read; this server cannot reach the Moomoo MCP (account tools fail with MCP error -32603 outside an agent session), so nothing here refreshes on its own. peak_equity is null on purpose: the broker returned no equity history and Guard treats unknown drawdown as no-new-entries."
+  "note": "Static snapshot written by hand from a read-only Guard read; this server cannot reach the Moomoo MCP (account tools fail with MCP error -32603 outside an agent session), so nothing here refreshes on its own. peak_equity follows Guard v6 R10 and is a computed maximum, so a missing broker equity history no longer blocks new entries."
 }

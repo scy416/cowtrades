@@ -2,6 +2,10 @@
 
 All times SGT (ET + 13h) unless stated. Every entry here has a matching, longer record in `AGENTS.md`.
 
+## 2026-11-19
+
+- **06:28 — Guard v6, Coordinator v2, F5 fixed.** (1) F5: a coordinator session's child threads had a moomoo MCP declaration but no credential, because Vaults are Session-scoped and only the Coordinator supplies them. The Coordinator now carries `vault_00vuyztkv9hj44n7lmf7` and the moomoo MCP declaration as credential plumbing, with `enabled_tools: []` and no `mcp_toolset` so it still has no callable tool. Retest `sess_00vwqk4s9wirklp107qu`: Scout read live moomoo quotes, Guard rebuilt state from the broker (acc 5829927, 0 positions, $100,000 equity, 0 orders, $0 day P&L), Guard rejected all 7 on entry condition 1 (17:28 ET, `AFTER_HOURS_BEGIN`), `control.json` missing → kill=true, ended `ORDERS PLACED: 0`. (2) Guard v6 R10: peak equity = max($100,000 starting capital, live equity, highest equity in `logs/decisions.jsonl`), never unknown, never a reason to block a cycle; drawdown = (equity − peak) / peak; every log line now carries `equity` and `peak_equity`. (3) `.env` PAT replaced; `list_forward_templates` returned **200**. No schedules, no control.json bound, no orders.
+
 ## 2026-11-18
 
 - **23:32 — Scout v5, Coordinator files unbound.** Scout gets a `## Time handling` section after a dry run caught it reading epoch milliseconds `1795015576911` as "02:26:20 ET" (it is 10:26:16 ET) and reporting the entry window closed. The leftover kill=false `control.json` (`file_00vvlnlvug6pt3dswcqt`) was unbound from the Coordinator; no kill=false control file is bound to any template.

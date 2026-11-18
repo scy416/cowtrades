@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-18 10:40 ET / 23:40 SGT (15:40 UTC)** — Scout v5 (time conversion), Guard v5 (broker state rebuild, order tickets, R13), Coordinator v1 (Slack relay) with control.json unbound. Earlier: Coordinator v1 draft 23:25 SGT, Scout v4 23:12 SGT, Guard v3 22:49 SGT, v2 MCP-only 22:36 SGT, v1 draft 22:20 SGT.
+Snapshot: **2026-11-18 17:28 ET / 2026-11-19 06:28 SGT (22:28 UTC)** — Scout v5 (time conversion), Guard v6 (computed peak equity, R10), Coordinator v2 (Session Vault + moomoo MCP as credential plumbing, still zero tools). F5 fixed and retested: both child threads reach moomoo. Earlier: Version 6 at 10:40 ET (Scout v5, Guard v5, Coordinator v1), Scout v4 23:12 SGT, Guard v3 22:49 SGT, v2 MCP-only 22:36 SGT, v1 draft 22:20 SGT.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -846,7 +846,78 @@ Ticket rules, verbatim highlights: a ticket authorizes nothing by itself; ID `T-
 
 ---
 
+## Version 7 — 2026-11-18 17:27 ET / 2026-11-19 06:27 SGT (22:27 UTC)
+
+**Change summary:** three fixes before the session. (1) F5 diagnosed from the platform docs and fixed by giving the Coordinator the Session Vault plus the moomoo MCP *declaration* while still exposing zero tools — then retested end to end: Scout's and Guard's child threads both reached moomoo. (2) Guard v6 rewrites R10 so peak equity is a computed maximum and missing history never blocks a cycle. (3) `.env` PAT replaced; one Forward endpoint returned 200.
+
+### Docs finding that explains F5
+
+From [Multiagent orchestration](https://docs.qoder.com/cloud-agents/multi-agents), verbatim:
+
+- "Child Agent: An Agent in the `multiagent.agents` list. It can have its own model, system prompt, tools, MCP servers, and skills"
+- "Agent configuration: Each Thread uses its own Agent version snapshot, including its model, system prompt, tools, MCP servers, and skills"
+- "MCP servers, tools, and skills are Agent-scoped. Vaults are bound when you create a Session"
+- "All threads share the Vaults bound to the Session, but each Agent remains subject to its own tool configuration and permission policy"
+- "Credential URLs in a Vault must match the MCP server URLs in the Agent configuration"
+
+So a child keeps its own MCP *declaration* but inherits **only the Session's Vaults**. The Coordinator had `vaults: {}`, so Scout's child thread had a moomoo server it could not authenticate to — which is exactly what it reported ("market-data tools are not registered in its session"). Scout standalone worked because its own template carries `vault_00vuyztkv9hj44n7lmf7`.
+
+### Coordinator — before and after
+
+| Field | Before | After |
+| --- | --- | --- |
+| `vault_ids` | `{}` | `{"vault_00vuyztkv9hj44n7lmf7": {"enabled": true}}` — same Vault as Scout and Guard, so it is the Session Vault every thread shares |
+| `mcp_servers` | `[]` | `[{"name":"moomoo","type":"url","url":"https://mcp.moomoo.com/mcp"}]` — declared so the credential URL resolves |
+| `tools` | zero tools | **still zero tools** (`enabled_tools: []`, no `mcp_toolset`). The declaration grants the coordinator no callable capability |
+| Prompt | relay only | adds `## Tools on this template`, verbatim below: the MCP and Vault exist only to carry credentials to child threads, and the coordinator itself must never call a quote, account, news or order tool |
+| Everything else | — | unchanged: `qfmodel`, children Scout + Guard, `files: {}`, zero environment variables |
+
+```text
+## Tools on this template
+- The moomoo MCP server and the Vault on this template are credential plumbing. They are bound so that child threads in this Session can authenticate to moomoo, which they cannot do from a Session with no Vault.
+- They give you no callable tools. You have no market-data, account, news or order tool, and none appears in your toolset.
+- Never ask for a quote, an account, a position, a ticket result or a price. Never claim to have read one. Never adapt a child's output using data of your own.
+- If a child says its market-data tools are unavailable, report that verbatim and stop the cycle. Do not work around it and do not substitute anything.
+```
+
+### F5 retest — result
+
+Session `sess_00vwqk4s9wirklp107qu` ("F5 retest: coordinator with session vault (no orders)"), Coordinator version 6, created `2026-11-18T22:28:04Z`. One cycle. No schedules created, no orders placed.
+
+| Thread | moomoo reachable | The child's own words |
+| --- | --- | --- |
+| Scout `sthr_00vwqkzf4iscg3qhrm1o` | yes, market data | "the freshest quote timestamps (e.g. US.AMZN update_time 1795040908204 ms) convert to 2026-11-18T22:28:28Z = 17:28:28 ET" — live quote, and QQQ 659.51 against its 09:30 ET open of 661.03 |
+| Guard `sthr_00vwqonqcwzk07ow576t` | yes, account reads | "State rebuilt from broker for acc_id 5829927 / market_id 100 (R2 exact name match verified): 0 positions (account flat, no flatten needed), equity $100,000, 0 orders today, day P&L $0" |
+| Coordinator | none, by design | relayed Scout's JSONL unchanged, then Guard's text verbatim; added nothing |
+
+Outcome: Guard rejected all seven HOLD proposals on entry condition 1 — 17:28 ET is outside 10:00–15:00 ET and the broker reported `AFTER_HOURS_BEGIN` — with the QQQ filter also failing. No tickets opened, no orders. Guard restated fail-closed on its own: "control.json is MISSING → treated as kill=true this cycle". The session ended `DRY RUN COMPLETE — ORDERS PLACED: 0`. Session cost 10.75 credits.
+
+So the hypothesis holds: Vaults are Session-scoped, the Coordinator's declaration is what supplies them, and a child keeps its own MCP declaration but has no Vault of its own at runtime.
+
+### Guard v6 — R10 change
+
+Cause: Guard refused new entries because peak equity was "unknown" (no broker history, no `equity.json`). The user's rule replaces that with a computed peak.
+
+| Before | After |
+| --- | --- |
+| `With no usable peak-equity record, drawdown is unknown: no new entries until one live sample exists. Never substitute starting capital, a funded amount or a remembered figure.` | `Peak equity is never unknown and never a reason to block a cycle. Compute it as max($100,000 starting capital, the live equity from this cycle's rebuild, the highest equity recorded in logs/decisions.jsonl). Drawdown = (live equity − peak) / peak. If decisions.jsonl is unreadable, use the other two values and say which source was missing. Never invent a peak above all three.` |
+| Peak row: `The broker's account equity history when available; otherwise the maximum of the equity samples in equity.json and the live equity now` | `The maximum of the $100,000 starting capital, the live equity from this cycle's rebuild, and the highest equity recorded in logs/decisions.jsonl` |
+| R10 row: `Halt all trading at −5% from peak equity until the human reviews` | `Halt all trading at −5% from peak equity until the human reviews; peak equity is computed on every cycle and is never treated as unknown` |
+| Daily logging | every line now carries `equity` and `peak_equity`, so the log is itself a peak-equity source |
+
+Guard v6 is otherwise v5 verbatim: R13, the ticket procedure, R12 checked at the moment of the order, the control.json fail-closed block, tools `Read/Write/Edit` + moomoo MCP, `files: {}`.
+
+**Applied at.** Coordinator v2 `updated_at` `2026-11-19T06:27:39+08:00` (`vaults` and `mcp_servers` set, `tools` still zero, prompt v2); Guard v6 `updated_at` `2026-11-19T06:28:40+08:00`. Both re-read afterwards with only the intended fields changed.
+
+### 401 retest
+
+`list_forward_templates` with the replaced `.env` PAT: **HTTP 200**. Not a 401, so no further probing. Note: this was the QCA MCP surface, whose launcher carries its own credential; it confirms the platform is reachable and the call authorises, not that the `.env` PAT itself is echoed anywhere.
+
+---
+
 ## Changelog
+
+- 2026-11-19 06:28 SGT (2026-11-18 17:28 ET / 22:28 UTC) — Version 7 logged. F5 fixed: the Coordinator now carries `vault_00vuyztkv9hj44n7lmf7` and the moomoo MCP declaration (Vaults are Session-scoped and children inherit only the Session's Vaults), while `tools` stays `enabled_tools: []` with no `mcp_toolset`, so it still has no callable capability; prompt v2 adds `## Tools on this template`. Retest session `sess_00vwqk4s9wirklp107qu`: Scout's child thread read live moomoo quotes and Guard's child thread rebuilt state from the broker (acc 5829927, 0 positions, $100,000, 0 orders, $0 day P&L); Guard rejected all 7 on entry condition 1 (17:28 ET), reconfirmed `control.json` missing → kill=true, and the session ended `ORDERS PLACED: 0`. Guard v6 rewrites R10: peak equity = max($100,000, live equity, highest equity in logs/decisions.jsonl), never unknown, never a reason to block. `.env` PAT replaced; `list_forward_templates` returned **200**. No schedules created, no control.json bound anywhere, no orders placed.
 
 - 2026-11-18 23:32 SGT — Version 6 logged: Guard v5 (broker state rebuild every cycle, order tickets with unique IDs and 5-minute expiry, R13 proposal-source rule, R12 checked at the moment of the order), Coordinator v1 created with Scout + Guard as children and zero tools, Coordinator `files` unbound so no kill=false control.json sits on a template, Scout v5 time handling (epoch-ms conversion, worked example) after the dry run caught a wrong clock. No schedules, no orders.
 
