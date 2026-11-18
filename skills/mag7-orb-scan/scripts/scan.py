@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Mag 7 opening-range scan — deterministic, read-only, standard library only.
+
+Applies PRD entry conditions 1-5 and 7 to one JSON snapshot of quotes and
+today's 15-minute candles. Condition 6 (news) is not evaluated here: it needs a
+headline judgement, so the caller runs it only for tickers this script passes.
+
+Exit codes: 0 = scan completed (whatever the verdicts), 2 = bad input.
+"""
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+MAG7 = ("AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA")
+FILTER = "QQQ"
+SYMBOLS = MAG7 + (FILTER,)
+
+# November 2026 is EST (UTC-5); no DST change falls inside the competition window.
+ET_OFFSET = timedelta(hours=-5)
+SGT_OFFSET = timedelta(hours=8)
+
+QUOTE_MAX_AGE_S = 120
+WIDTH_MIN = 0.004
+WIDTH_MAX = 0.025
+CHASE_MAX = 0.010
+
+# Bars carry their END time (moomoo time_key is the bar's close), so the first
+# opening-range bar ends 09:45 ET and covers 09:30-09:45.
+OR_FIRST_BAR = (9, 45)    # end of the 09:30-09:45 ET bar
+OR_LAST_BAR = (10, 0)     # end of the 09:45-10:00 ET bar
+BREAKOUT_AFTER = (10, 0)  # only bars ending after 10:00 ET can break out
+WINDOW_OPEN = (10, 0)
+WINDOW_CLOSE = (15, 0)
+WINDOW_CLOSE_HALF_DAY = (12, 0)
+
+MARKET_CLOSED = {date(2026, 11, 26)}
+HALF_DAYS = {date(2026, 11, 27)}
+
+
+class ScanError(Exception):
+    """Malformed or missing input. Never a trading verdict."""
+
+
+def parse_ts(value, where):
+    if isinstance(value, bool) or value is None:
+        raise ScanError("%s: timestamp must be a string or epoch number, got %r" % (where, value))
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        if seconds > 1e11:  # 13-digit epoch milliseconds
+            seconds /= 1000.0
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+    text = str(value).strip()
+    if not text:
+        raise ScanError("%s: empty timestamp" % where)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise ScanError("%s: unparseable timestamp %r" % (where, value))
+    if parsed.tzinfo is None:
+        raise ScanError("%s: timestamp %r has no timezone" % (where, value))
+    return parsed.astimezone(timezone.utc)
+
+
+def to_et(moment):
+    return (moment + ET_OFFSET).replace(tzinfo=None)
+
+
+def to_sgt(moment):
+    return (moment + SGT_OFFSET).replace(tzinfo=None)
+
+
+def et_clock_utc(day, hour, minute):
+    """A wall-clock instant on `day` in ET, returned as an aware UTC datetime."""
+    naive_et = datetime.combine(day, datetime.min.time()) + timedelta(hours=hour, minutes=minute)
+    return (naive_et - ET_OFFSET).replace(tzinfo=timezone.utc)
+
+
+def session_state(now_utc):
+    """Condition 1: is regular-session entry open at this instant?"""
+    now_et = to_et(now_utc)
+    day = now_et.date()
+    if day in MARKET_CLOSED:
+        return False, "market closed (calendar)"
+    if now_et.weekday() >= 5:
+        return False, "market closed (weekend)"
+    close_at = WINDOW_CLOSE_HALF_DAY if day in HALF_DAYS else WINDOW_CLOSE
+    opened = now_et.replace(hour=WINDOW_OPEN[0], minute=WINDOW_OPEN[1], second=0, microsecond=0)
+    closed = now_et.replace(hour=close_at[0], minute=close_at[1], second=0, microsecond=0)
+    if now_et < opened:
+        return False, "before entry window (opens %02d:%02d ET)" % WINDOW_OPEN
+    if now_et > closed:
+        return False, "after entry window (closed %02d:%02d ET)" % close_at
+    return True, "inside entry window (%02d:%02d-%02d:%02d ET)" % (WINDOW_OPEN + close_at)
+
+
+def require_mapping(value, where):
+    if not isinstance(value, dict):
+        raise ScanError("%s: expected an object, got %s" % (where, type(value).__name__))
+    return value
+
+
+def require_number(value, where):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ScanError("%s: expected a number, got %r" % (where, value))
+    return float(value)
+
+
+def require_quote(block, where):
+    quote = require_mapping(block, where)
+    for field in ("last", "bid", "ask", "ts"):
+        if field not in quote:
+            raise ScanError("%s: missing %r" % (where, field))
+    return {
+        "last": require_number(quote["last"], where + ".last"),
+        "bid": require_number(quote["bid"], where + ".bid"),
+        "ask": require_number(quote["ask"], where + ".ask"),
+        "ts": parse_ts(quote["ts"], where + ".ts"),
+    }
+
+
+def require_bars(block, where, ticker, now_utc):
+    raw = block.get("bars_15m")
+    if not isinstance(raw, list) or not raw:
+        raise ScanError("%s.bars_15m: expected a non-empty array for %s" % (where, ticker))
+    bars = []
+    for index, item in enumerate(raw):
+        here = "%s.bars_15m[%d]" % (where, index)
+        bar = require_mapping(item, here)
+        for field in ("end", "open", "high", "low", "close"):
+            if field not in bar:
+                raise ScanError("%s: missing %r" % (here, field))
+        if "closed" in bar and not isinstance(bar["closed"], bool):
+            raise ScanError("%s.closed: expected true or false" % here)
+        end = parse_ts(bar["end"], here + ".end")
+        end_et = to_et(end)
+        if end_et.minute % 15 or end_et.second or end_et.microsecond:
+            raise ScanError("%s.end: %s is not a 15-minute bar boundary" % (here, end.strftime("%H:%M:%SZ")))
+        bars.append({
+            "end": end,
+            "open": require_number(bar["open"], here + ".open"),
+            "high": require_number(bar["high"], here + ".high"),
+            "low": require_number(bar["low"], here + ".low"),
+            "close": require_number(bar["close"], here + ".close"),
+            "closed": bar["closed"] if "closed" in bar else end <= now_utc,
+        })
+    if len({bar["end"] for bar in bars}) != len(bars):
+        raise ScanError("%s.bars_15m: duplicate bar end times for %s" % (where, ticker))
+    return sorted(bars, key=lambda bar: bar["end"])
+
+
+def opening_range(bars, ticker, now_utc):
+    """The bars ending 09:45 and 10:00 ET, both closed. Returns (high, low)."""
+    session_day = to_et(now_utc).date()
+    found = []
+    for hour, minute in (OR_FIRST_BAR, OR_LAST_BAR):
+        target_utc = et_clock_utc(session_day, hour, minute)
+        matches = [bar for bar in bars if bar["end"] == target_utc]
+        if not matches:
+            raise ScanError(
+                "%s: opening-range bar ending %02d:%02d ET is missing" % (ticker, hour, minute))
+        bar = matches[0]
+        if not bar["closed"]:
+            raise ScanError(
+                "%s: opening-range bar ending %02d:%02d ET has not closed" % (ticker, hour, minute))
+        found.append(bar)
+    return max(bar["high"] for bar in found), min(bar["low"] for bar in found)
+
+
+def post_opening_range(bars, now_utc):
+    """Closed bars ending after 10:00 ET, the only ones that can break out."""
+    cutoff = et_clock_utc(to_et(now_utc).date(), BREAKOUT_AFTER[0], BREAKOUT_AFTER[1])
+    return [bar for bar in bars if bar["closed"] and bar["end"] > cutoff]
+
+
+def latest_closed_breakout_bar(bars, now_utc):
+    """Latest closed bar after 10:00 ET; the chase evidence."""
+    candidates = post_opening_range(bars, now_utc)
+    return candidates[-1] if candidates else None
+
+
+def breakout_close(bars, now_utc):
+    """Highest close among closed post-opening-range bars — the breakout test."""
+    closes = [bar["close"] for bar in post_opening_range(bars, now_utc)]
+    return max(closes) if closes else None
+
+
+def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
+    """One ticker's verdict. Records every number it used and the first failing condition."""
+    where = "tickers.%s" % ticker
+    result = {
+        "ticker": ticker,
+        "pass": False,
+        "failed_condition": None,
+        "reason": None,
+        "or_high": None,
+        "or_low": None,
+        "or_width_pct": None,
+        "last_15m_close": None,
+        "last_15m_end_et": None,
+        "quote_last": None,
+        "chase_pct": None,
+        "qqq_price": qqq["quote"]["last"],
+        "qqq_open_0930": qqq["open_0930"],
+        "qqq_pct": None,
+        "quote_ts": None,
+        "quote_age_s": None,
+        "entries_today": entries_today,
+    }
+
+    quote = require_quote(entry.get("quote"), where + ".quote")
+    bars = require_bars(entry, where, ticker, now_utc)
+    result["quote_last"] = quote["last"]
+    result["quote_ts"] = quote["ts"].strftime("%Y-%m-%dT%H:%M:%SZ")
+    age = (now_utc - quote["ts"]).total_seconds()
+    result["quote_age_s"] = round(age, 1)
+
+    if age > QUOTE_MAX_AGE_S:
+        result["reason"] = "stale quote: %s old, limit %ds" % (result["quote_ts"], QUOTE_MAX_AGE_S)
+        return result
+    if age < -5:
+        result["reason"] = "quote timestamp is in the future: %s" % result["quote_ts"]
+        return result
+
+    or_high, or_low = opening_range(bars, ticker, now_utc)
+    result["or_high"] = or_high
+    result["or_low"] = or_low
+    width = (or_high - or_low) / or_high
+    result["or_width_pct"] = round(width * 100, 4)
+    result["chase_pct"] = round((quote["last"] - or_high) / or_high * 100, 4)
+
+    breakout = breakout_close(bars, now_utc)
+    latest = latest_closed_breakout_bar(bars, now_utc)
+    if latest is not None:
+        result["last_15m_close"] = latest["close"]
+        result["last_15m_end_et"] = to_et(latest["end"]).strftime("%H:%M")
+
+    qqq_pct = (qqq["quote"]["last"] - qqq["open_0930"]) / qqq["open_0930"] * 100
+    result["qqq_pct"] = round(qqq_pct, 4)
+
+    if breakout is None:
+        result["failed_condition"] = 2
+        result["reason"] = "no closed 15-minute bar ending after 10:00 ET"
+        return result
+    if breakout <= or_high:
+        result["failed_condition"] = 2
+        result["reason"] = "no closed 15-minute close above ORH %.2f (best close %.2f)" % (or_high, breakout)
+        return result
+    if not (WIDTH_MIN <= width <= WIDTH_MAX):
+        result["failed_condition"] = 3
+        result["reason"] = "opening-range width %.3f%% outside %.1f%%-%.1f%%" % (
+            width * 100, WIDTH_MIN * 100, WIDTH_MAX * 100)
+        return result
+    if result["chase_pct"] > CHASE_MAX * 100:
+        result["failed_condition"] = 4
+        result["reason"] = "chase %.3f%% above ORH, limit %.1f%%" % (result["chase_pct"], CHASE_MAX * 100)
+        return result
+    if qqq["quote"]["last"] <= qqq["open_0930"]:
+        result["failed_condition"] = 5
+        result["reason"] = "QQQ %.2f is not above its 09:30 open %.2f" % (
+            qqq["quote"]["last"], qqq["open_0930"])
+        return result
+    if entries_today:
+        result["failed_condition"] = 7
+        result["reason"] = "%d entry already recorded today" % entries_today
+        return result
+
+    result["pass"] = True
+    result["reason"] = "conditions 2-5 and 7 pass"
+    return result
+
+
+def load_input(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except OSError as exc:
+        raise ScanError("cannot read %s: %s" % (path, exc))
+    except ValueError as exc:
+        raise ScanError("%s is not valid JSON: %s" % (path, exc))
+    data = require_mapping(data, "root")
+    for field in ("now_utc", "tickers"):
+        if field not in data:
+            raise ScanError("root: missing %r" % field)
+    now_utc = parse_ts(data["now_utc"], "now_utc")
+    tickers = require_mapping(data["tickers"], "tickers")
+    missing = [symbol for symbol in SYMBOLS if symbol not in tickers]
+    if missing:
+        raise ScanError("tickers: missing %s" % ", ".join(missing))
+    entries = data.get("entries_today", {})
+    if not isinstance(entries, dict):
+        raise ScanError("entries_today: expected an object mapping ticker to a count")
+    return now_utc, tickers, entries
+
+
+def run(data_path):
+    now_utc, tickers, entries = load_input(data_path)
+    is_open, window_note = session_state(now_utc)
+    qqq_block = require_mapping(tickers[FILTER], "tickers.%s" % FILTER)
+    if "open_0930" not in qqq_block:
+        raise ScanError("tickers.%s: missing 'open_0930'" % FILTER)
+    qqq = {
+        "quote": require_quote(qqq_block.get("quote"), "tickers.%s.quote" % FILTER),
+        "open_0930": require_number(qqq_block["open_0930"], "tickers.%s.open_0930" % FILTER),
+    }
+    scan = {
+        "now_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "now_et": to_et(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "now_sgt": to_sgt(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "window_open": is_open,
+        "window_note": window_note,
+        "results": [],
+    }
+    for ticker in MAG7:
+        result = scan_ticker(ticker, require_mapping(tickers[ticker], "tickers.%s" % ticker),
+                             now_utc, qqq, int(entries.get(ticker, 0)))
+        if not is_open:
+            result["failed_condition"] = 1
+            result["pass"] = False
+            result["reason"] = "condition 1: %s" % window_note
+        scan["results"].append(result)
+    return scan
+
+
+def format_table(scan):
+    lines = [
+        "scan %s UTC / %s ET / %s SGT — %s" % (
+            scan["now_utc"], scan["now_et"], scan["now_sgt"], scan["window_note"]),
+        "%-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
+            "TICK", "PASS", "COND", "ORH", "ORL", "WIDTH%", "15M", "CHASE%", "QQQ%", "REASON"),
+    ]
+    for row in scan["results"]:
+        def num(value, spec):
+            return "-" if value is None else format(value, spec)
+        lines.append("%-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
+            row["ticker"],
+            "PASS" if row["pass"] else "FAIL",
+            row["failed_condition"] if row["failed_condition"] is not None else "-",
+            num(row["or_high"], ".2f"),
+            num(row["or_low"], ".2f"),
+            num(row["or_width_pct"], ".3f"),
+            num(row["last_15m_close"], ".2f"),
+            num(row["chase_pct"], ".3f"),
+            num(row["qqq_pct"], ".3f"),
+            row["reason"] or "",
+        ))
+    passed = [row["ticker"] for row in scan["results"] if row["pass"]]
+    lines.append("PASSED: %s" % (",".join(passed) if passed else "none"))
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Mag 7 opening-range scan (read-only)")
+    parser.add_argument("--input", help="scan input JSON")
+    parser.add_argument("--json", dest="json_out", help="write the full result object here")
+    parser.add_argument("--now", help="with --window-only: current time, ISO-8601 UTC or epoch")
+    parser.add_argument("--window-only", action="store_true",
+                        help="print OPEN/CLOSED for --now and exit; fetches no market data")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.window_only:
+            if not args.now:
+                raise ScanError("--window-only requires --now")
+            now_utc = parse_ts(args.now, "--now")
+            is_open, note = session_state(now_utc)
+            print("%s %s" % ("OPEN" if is_open else "CLOSED", note))
+            print("ET %s / SGT %s" % (
+                to_et(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
+                to_sgt(now_utc).strftime("%Y-%m-%d %H:%M:%S")))
+            return 0
+        if not args.input:
+            raise ScanError("--input is required unless --window-only is used")
+        scan = run(args.input)
+    except ScanError as exc:
+        print("SCAN INPUT ERROR: %s" % exc, file=sys.stderr)
+        return 2
+
+    print(format_table(scan))
+    if args.json_out:
+        with open(args.json_out, "w", encoding="utf-8") as handle:
+            json.dump(scan, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        print("json: %s" % args.json_out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

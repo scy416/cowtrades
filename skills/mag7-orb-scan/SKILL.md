@@ -1,9 +1,9 @@
 ---
 name: mag7-orb-scan
-description: Read-only opening-range breakout scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) with a QQQ market filter. Computes the 09:30-10:00 ET opening range, tests for a 15-minute close above it, applies the chase and event filters, and emits one evidence-stamped proposal object per ticker. Proposes only; never places, modifies or cancels an order.
-allowed-tools: Read
+description: Deterministic, read-only opening-range breakout scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then applies PRD entry conditions 1-5 and 7 with plain arithmetic and prints pass/fail per ticker with every number it used. Proposes nothing and orders nothing.
+allowed-tools: Bash, Read, Write
 metadata:
-  version: 1.0.0
+  version: 2.0.0
   requires:
     mcp_servers:
       - moomoo
@@ -11,8 +11,12 @@ metadata:
 
 # Mag 7 opening-range scan
 
-Use this skill to turn market data into one explainable BUY-or-HOLD proposal per Mag 7 ticker.
-It is a **proposal** skill. It has no order capability and must never be given one.
+Turns market data into a deterministic verdict per ticker. The arithmetic lives in
+`scripts/scan.py` so it is identical on every cycle and can be unit-tested offline. The agent
+collects data and relays the verdict; it does not compute or re-derive percentages in its head.
+
+`scripts/scan.py` is standard-library Python 3.8+. It makes no network calls, holds no credentials
+and has no order capability. It reads one JSON file and prints one table.
 
 ## Universe
 
@@ -22,57 +26,135 @@ Trade only AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA. QQQ is a filter input and 
 
 | Term | Definition |
 | --- | --- |
-| Opening range (OR) | The high and low of the session between 09:30 and 10:00 ET. `ORH` = high, `ORL` = low. |
-| OR width | `(ORH - ORL) / ORH`. Accept only 0.4% to 2.5%. Narrower is noise; wider puts the stop too far away. |
-| Breakout | A **closed** 15-minute candle with a close strictly above `ORH`. An unclosed candle never counts. |
-| Chase guard | Last price no more than 1.0% above `ORH`. Above that, pass. |
-| QQQ filter | QQQ last price above its 09:30 ET opening price. |
-| Event filter | No earnings for the ticker before tomorrow's open, and no breaking headline that is a major negative (lawsuit, guidance cut, regulator action). |
+| Bar time | Each 15-minute bar carries its **end** time, matching moomoo's `time_key`. The bar ending 09:45 ET covers 09:30–09:45. |
+| Opening range (OR) | The high and low of the bars ending 09:45 ET and 10:00 ET. `ORH` = the higher of their highs, `ORL` = the lower of their lows. Both must be closed. |
+| OR width | `(ORH - ORL) / ORH`. Pass only 0.4% to 2.5% inclusive. |
+| Breakout | A **closed** 15-minute bar ending after 10:00 ET whose close is strictly above `ORH`. An unclosed bar never counts. |
+| Chase | `(last - ORH) / ORH`. Pass only at or below 1.0%. |
+| QQQ filter | QQQ last price strictly above its 09:30 ET opening price. |
+| Freshness | Quote timestamp no more than 120 seconds before the scan time. |
 
-## Entry window
+## Entry window (condition 1)
 
-10:00-15:00 ET on a normal day. Fri Nov 27, 2026 is a half day: 10:00-12:00 ET. Thu Nov 26, 2026 is
-closed. No pre-market or after-hours evaluation. SGT = ET + 13h.
+| Day | Entries |
+| --- | --- |
+| 2026-11-19 … 2026-11-25 | 10:00–15:00 ET |
+| 2026-11-26 (Thanksgiving) | none, market closed |
+| 2026-11-27 (half day) | 10:00–12:00 ET |
+| weekends | none |
 
-## Procedure
+SGT = ET + 13h. No pre-market or after-hours evaluation. November 2026 is EST: UTC − 5.
 
-1. **Window check.** Outside an entry window, emit HOLD for all seven tickers with the reason
-   `outside entry window` and stop. Do not fetch quotes.
-2. **Market filter.** Read QQQ last and its 09:30 ET open, with timestamps. Record both.
-3. **Per ticker**, read and keep the source values:
-   - quote: bid, ask, last, quote timestamp
-   - today's 1-minute bars and 15-minute bars, with retrieval time
-   - the 09:30-10:00 ET bars that define `ORH` and `ORL`
-   - recent headlines for the ticker
-4. **Compute** `ORH`, `ORL`, `or_width_pct`, `price_above_orh_pct`, and the latest closed 15-minute close.
-5. **Test** every condition. Evaluate in order and report the first failure:
-   1. inside an entry window
-   2. a 15-minute candle closed above `ORH`
-   3. `0.4% <= or_width_pct <= 2.5%`
-   4. `price_above_orh_pct <= 1.0%`
-   5. QQQ above its 09:30 open
-   6. event filter passes
-   7. first entry in that ticker today
-6. **Emit** exactly one JSON Lines object per ticker, in the format below.
+## Step 1 — window check before any data
 
-## Data integrity
-
-- A quote older than 2 minutes is stale. A missing, stale or ambiguous input, or a failed data call,
-  means HOLD for that ticker with the reason naming the missing input.
-- Never estimate, interpolate or remember a price, an opening-range level, an earnings date or a headline.
-- Stamp every value you use. If you cannot stamp it, you cannot use it.
-- Never claim you queried a source you did not call.
-
-## Output — one JSON object per line, seven lines
-
-```json
-{"cycle_id":"<ISO-8601 UTC>","agent":"Scout","ticker":"AAPL","side":"BUY|HOLD","limit_price":null,"stop_price":null,"target_price":null,"or_high":null,"or_low":null,"or_width_pct":null,"price_above_orh_pct":null,"qqq_check":{"pass":false,"price":null,"open_0930":null,"ts":"<ts>"},"earnings_check":{"pass":false,"detail":"<text>","ts":"<ts>"},"headline_check":{"pass":false,"detail":"<text>","ts":"<ts>"},"quote_ts":"<ts>","bars_ts":"<ts>","reason":"<text>"}
+```bash
+python3 scripts/scan.py --window-only --now <ISO-8601 UTC>
 ```
 
-- Same `cycle_id` on all seven lines.
-- HOLD keeps every numeric trade field `null` and puts the failed condition or missing input in `reason`.
-- BUY fills: `limit_price` = ask x 1.0005, `stop_price` = max(`ORL`, entry x 0.985),
-  `target_price` = entry + 2 x (entry - stop).
+Prints `OPEN …` or `CLOSED …` plus the ET and SGT clock. Outside the window, emit HOLD for all
+seven tickers and stop: no quotes are fetched. `--now` also accepts epoch milliseconds.
 
-This skill never sizes positions, never checks account equity and never touches an order. Sizing and
-rule enforcement belong to the agent that executes, not to the scanner.
+## Step 2 — collect data
+
+Ten MCP calls per cycle, then one file. Nothing is computed by hand.
+
+| Purpose | Tool | Arguments |
+| --- | --- | --- |
+| All eight quotes, one call | `quote_market_snapshot` | `{"code_list": ["US.AAPL","US.MSFT","US.GOOGL","US.AMZN","US.NVDA","US.META","US.TSLA","US.QQQ"]}` |
+| Today's 15-minute bars, one call per ticker | `quote_cur_kline` | `{"symbol": "US.AAPL", "ktype": 7, "autype": 1, "num": 26}` |
+| Headlines, passing tickers only (step 4) | `news_search` | `{"keyword": "AAPL", "page_size": 5, "sort_type": "TIME"}` |
+
+Field mapping — copy, do not reinterpret:
+
+| Input field | Source field |
+| --- | --- |
+| `tickers.X.quote.last` | `snapshot_list[].last_price` |
+| `tickers.X.quote.bid` / `.ask` | `bid_price` / `ask_price` |
+| `tickers.X.quote.ts` | `update_time` (epoch milliseconds, pass through unchanged) |
+| `tickers.QQQ.open_0930` | QQQ's `open_price` from the same snapshot |
+| `tickers.X.bars_15m[].end` | `kline_list[].time_key` (epoch milliseconds, bar **end**) |
+| `…open` / `.high` / `.low` / `.close` | `open_price` / `high_price` / `low_price` / `close_price` |
+
+Do not pass `closed`: the scanner derives it from each bar's end time versus `now_utc`. Never drop
+the in-progress bar; the scanner ignores it.
+
+## Step 3 — scan
+
+```bash
+python3 scripts/scan.py --input <dir>/scan-input.json --json <dir>/scan-out.json
+```
+
+- Exit `0` means the scan ran; the verdicts are in the table and in `scan-out.json`.
+- Exit `2` means the input was malformed and the message on stderr names the offending field. That
+  is HOLD for the affected tickers, not a reason to repair the file by hand.
+
+The table prints, per ticker: pass/fail, the first failing condition number, `ORH`, `ORL`, width %,
+the latest 10:00+ ET close, the chase %, QQQ's move vs its open, and the reason.
+
+## Step 4 — event filter, only for tickers the scan passed
+
+Condition 6 is not in the scanner. For each passing ticker only, run the moomoo news search and
+judge whether a breaking headline is a major negative (lawsuit, guidance cut, regulator action).
+A ticker that failed conditions 1–5 or 7 needs no news call: it is already HOLD.
+
+The earnings half of condition 6 is the static note: all seven Mag 7 names reported before the
+window and none report between 2026-11-18 and 2026-11-28.
+
+## Input file contract
+
+One object. Any other shape, a missing key or a naive timestamp is a hard error (exit 2).
+
+```json
+{
+  "now_utc": "2026-11-19T15:20:00Z",
+  "entries_today": {"AAPL": 0},
+  "tickers": {
+    "QQQ": {
+      "quote": {"last": 660.10, "bid": 660.09, "ask": 660.11, "ts": "2026-11-19T15:19:55Z"},
+      "open_0930": 659.40
+    },
+    "AAPL": {
+      "quote": {"last": 232.90, "bid": 232.89, "ask": 232.91, "ts": "2026-11-19T15:19:50Z"},
+      "bars_15m": [
+        {"end": "2026-11-19T14:45:00Z", "open": 230.15, "high": 232.40, "low": 230.05, "close": 230.85},
+        {"end": "2026-11-19T15:00:00Z", "open": 230.85, "high": 232.35, "low": 230.35, "close": 232.20},
+        {"end": "2026-11-19T15:15:00Z", "open": 232.20, "high": 233.25, "low": 232.15, "close": 233.20}
+      ]
+    }
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `now_utc` | Required. ISO-8601 with `Z` or an offset, or epoch ms/s. Drives condition 1 and the freshness test. |
+| `entries_today` | Optional map, ticker to count. Absent means no entry is recorded for that ticker, and the scanner says so; Guard's R8 remains the authority against the broker. |
+| `tickers` | Required. Must contain all seven Mag 7 symbols plus `QQQ`. |
+| `tickers.*.quote` | Required: `last`, `bid`, `ask`, `ts`. |
+| `tickers.*.bars_15m` | Required, non-empty. Each bar: `end`, `open`, `high`, `low`, `close`, optional `closed`. `end` must fall on a 15-minute boundary in ET; duplicates are an error. |
+| `tickers.QQQ.open_0930` | Required for QQQ only. |
+
+`end` and `ts` accept ISO-8601 (`Z` or offset), 13-digit epoch milliseconds or 10-digit epoch
+seconds, so moomoo's `time_key` and `update_time` can be copied straight in. A timestamp without a
+timezone is rejected: ET is never inferred from a bare clock time.
+
+## Output
+
+`--json` writes the full object: `now_utc`, `now_et`, `now_sgt`, `window_open`, `window_note` and
+one `results` entry per ticker with `pass`, `failed_condition`, `reason`, `or_high`, `or_low`,
+`or_width_pct`, `last_15m_close`, `last_15m_end_et`, `quote_last`, `chase_pct`,
+`qqq_price`, `qqq_open_0930`, `qqq_pct`, `quote_ts`, `quote_age_s`, `entries_today`.
+
+Cost fields still belong to Scout: `limit_price` = ask × 1.0005, `stop_price` =
+max(`ORL`, entry × 0.985), `target_price` = entry + 2 × (entry − stop). The scanner does not size
+positions, does not read equity and never touches an order.
+
+## Tests
+
+```bash
+python3 tests/run_scan_tests.py
+```
+
+33 cases: each condition pass and fail, both width boundaries, the 1.0% chase boundary, unclosed
+and time-inferred bars, stale quotes, missing opening-range bars, missing tickers, naive timestamps,
+misaligned bar times, epoch ms and s, the CLI window check and the exit-2 path.

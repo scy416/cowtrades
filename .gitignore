@@ -23,3 +23,5 @@ Thumbs.db
 
 # runtime scratch
 *.log
+__pycache__/
+*.pyc

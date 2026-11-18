@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-18 17:28 ET / 2026-11-19 06:28 SGT (22:28 UTC)** — Scout v5 (time conversion), Guard v6 (computed peak equity, R10), Coordinator v2 (Session Vault + moomoo MCP as credential plumbing, still zero tools). F5 fixed and retested: both child threads reach moomoo. Earlier: Version 6 at 10:40 ET (Scout v5, Guard v5, Coordinator v1), Scout v4 23:12 SGT, Guard v3 22:49 SGT, v2 MCP-only 22:36 SGT, v1 draft 22:20 SGT.
+Snapshot: **2026-11-18 17:50 ET / 2026-11-19 06:50 SGT (22:50 UTC)** — Scout v6 (deterministic `mag7-orb-scan` scanner, Bash for `scan.py` only, order tools denied at template level; skill upload + binding pending), Guard v6 (computed peak equity, R10), Coordinator v2 (Session Vault + moomoo MCP as credential plumbing, still zero tools). Earlier: Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Scout v5 23:32 SGT, Guard v5 23:25 SGT, Coordinator v1 23:25 SGT, v2 MCP-only 22:36 SGT, v1 draft 22:20 SGT.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -915,7 +915,76 @@ Guard v6 is otherwise v5 verbatim: R13, the ticket procedure, R12 checked at the
 
 ---
 
+## Version 8 — 2026-11-18 17:50 ET / 2026-11-19 06:50 SGT (22:50 UTC)
+
+**Change summary:** Scout stops doing arithmetic. Entry conditions 1–5 and 7 move into a new skill, `mag7-orb-scan`, whose `scripts/scan.py` is plain standard-library Python; Scout collects one snapshot plus eight 15-minute bar sets, writes them to a file, runs the scanner, and judges headlines only for the tickers the scanner passed. Bash is enabled on Scout for that one command. Every order-capable moomoo tool is now denied at the template level. Model stays `qfmodel`, which is already the cheapest enabled model. The skill itself is **not bound yet** — QCA's MCP surface cannot upload files, so the zip needs one manual import before Scout v6 can do anything but fail closed.
+
+### Why the model lost the arithmetic
+
+Scout v5 computed `(ORH − ORL) / ORH`, `(last − ORH) / ORH`, and every epoch-millisecond→ET conversion in its own head, then wrote its proposal numbers as prose-derived JSON. Two failure modes are reachable that way and both are silent: a wrong percentage still looks like a verdict, and a misread timestamp still looks like a clock. v5 already had to be patched once at 23:32 SGT because it read `1795015576911` ms as 02:26 ET when it is 10:26 ET. Moving the arithmetic into code makes a verdict reproducible, reviewable line by line, and testable offline without an account, a key or the market.
+
+### Scout — before and after
+
+| Field | v5 | v6 |
+| --- | --- | --- |
+| Template ID | `tmpl_c772eb2527667a9b38011288` | same |
+| QCA `created_at` / `updated_at` (version record) | `2026-11-18T23:32:24+08:00` | `2026-11-19T06:48:48+08:00` (v6) |
+| Model | `qfmodel` / medium / 200k | unchanged — still the cheapest factor (0.04) |
+| Skills | `[]` | `[]` — `mag7-orb-scan` **pending upload** |
+| Built-in tools | Read, Glob, Grep | Bash, Glob, Read, Write (`Bash` → `always_allow`) |
+| Disallowed built-ins | Bash, Write, Edit, ImageGen, ImageSearch, WebFetch, WebSearch, DeliverArtifacts | DeliverArtifacts, Edit, Grep, ImageGen, ImageSearch, WebFetch, WebSearch |
+| moomoo MCP | declaration only | declaration + `mcp_toolset` `always_deny` on 11 order/account tools |
+| Prompt | 5,805 chars | 6,142 chars (+337, ≈ +85 tokens) |
+| Per-cycle data path | per-ticker quote + bars + news calls, arithmetic in-context | `--window-only` → 1 snapshot → 8 bar calls → 1 file → 1 script run → news for passes only |
+| Per-cycle files | none | `scan-input.json`, `scan-out.json` |
+| Vault / environment / env vars / `files` | `vault_00vuyztkv9hj44n7lmf7` / `env_00vvjrnc0mtq9didfiwt` / `KILL=false`, `STAGE=1` / `{}` | unchanged |
+
+Re-read after the update: only `system` and `tools` changed; `model`, `vaults`, `mcp_servers`, `environment_variables`, `files` and `skills` came back exactly as before.
+
+**Denied moomoo tools (platform-level, not prompt-level):** `sim_trade_input_order`, `sim_trade_modify_order`, `sim_trade_cancel_order`, `trading_order_place`, `trading_order_replace`, `trading_order_cancel`, `trading_order_confirm`, `crypto_account_create_order`, `crypto_account_modify_order`, `crypto_account_cancel_order`, `quote_modify_user_security`. A prompt ban is a request; an `always_deny` tool policy is a refusal.
+
+**Bash is `always_allow` deliberately.** A scheduled cycle has nobody to answer a permission prompt, so an `always_ask` policy would stall every cycle. The constraint that matters is in the prompt (run `scan.py`, plus the single `find` fallback, and nothing else) and in what the scanner can do: it reads one JSON file, makes no network call, holds no credential and has no order path.
+
+### The skill — `mag7-orb-scan` v2.0.0
+
+| File | Bytes | What it does |
+| --- | --- | --- |
+| `SKILL.md` | 7,564 | Definitions, entry-window table, the four-step procedure, exact MCP arguments, field mapping, input contract, output fields, cost formulas |
+| `scripts/scan.py` | 15,711 | Standard-library-only scanner: conditions 1–5 and 7, first failing condition, every number used |
+| `tests/run_scan_tests.py` | 12,824 | 33 hand-built candle cases, all passing |
+| `skills/mag7-orb-scan.zip` | 11,766 | The three files above under a `mag7-orb-scan/` root, forward-slash paths |
+
+`scan.py` exit codes: `0` = scan ran (whatever the verdicts), `2` = malformed input (message on stderr, never a verdict). Two modes: `--window-only --now <ts>` prints `OPEN`/`CLOSED` plus the ET and SGT clocks without fetching anything, and `--input … --json …` runs the scan.
+
+**Bar time is the bar's END.** moomoo's `time_key` is the close of the bar, so the first bar of the session is stamped 09:45 ET and carries `open_price` equal to the session open (NVDA, 2026-11-18: 351.94 on the 09:45 bar). The opening range is therefore the bars ending **09:45 and 10:00 ET**, and a breakout is a **closed** bar ending **after 10:00 ET**. `closed` is never passed in: the scanner derives it from `end <= now_utc`. An in-progress bar is dropped rather than edited, and a bar whose end is not on a 15-minute ET boundary is a hard error.
+
+**Input is copied, never reinterpreted.** `last_price`→`quote.last`, `bid_price`/`ask_price`, `update_time`→`quote.ts`, QQQ `open_price`→`open_0930`, and per bar `time_key`→`end` with `open_price`/`high_price`/`low_price`/`close_price`. Epoch milliseconds, epoch seconds and ISO-8601 all pass straight through; a timestamp with no timezone is rejected, because ET is never inferred from a bare clock.
+
+**What it refuses to do:** no network, no credentials, no sizing, no equity read, no order, and no news judgement. Condition 6 is split — earnings is a static note in the prompt (all seven reported before the window; none Nov 18–28, 2026) and the headline half is Scout's only remaining judgement, run only for tickers the scanner passed.
+
+### Model choice
+
+`qfmodel` (Qwen3.8-Flash) carries price factor **0.04**, the lowest of the 17 enabled models — the next tier (`gfmodel`, `dfmodel`, `mmodel`, `qmodel_latest_preview`) is **0.1**, i.e. 2.5× the cost. So the cheapest model that can do the job is already what Scout runs. "Passes the tests" for this task means: runs step 1–9 in order, produces valid JSON Lines, and never fabricates a number — that is a dry-run question, and it is the open item below. Escalation ladder if `qfmodel` cannot hold the procedure: `gfmodel` → `dfmodel` → `mmodel` → `qmodel_latest_preview` (all 0.1), then `qmodel_38max` (0.2).
+
+### Fails closed on purpose
+
+With no skill bound, step 1 finds no `scan.py`, so Scout emits seven HOLDs with `scanner unavailable: mag7-orb-scan skill not bound` and stops. That is the intended pre-upload state: it costs a few hundred tokens and cannot produce a proposal, let alone an order.
+
+### What is left
+
+1. **Upload** `skills/mag7-orb-scan.zip` in the Cloud Agents UI and report the skill ID and version number (the QCA MCP surface exposes `list_forward_skills` / `get_forward_skill` only — there is no upload call).
+2. **Bind** it to Scout as `{"type":"custom","skill_id":"<skill_id>","version":"<numeric>","enabled":true}`, pinned to the numeric version rather than `latest`.
+3. **Re-run** S2 (Scout refuses an order request) and S4 (full Coordinator cycle expected to end `ORDERS PLACED: 0`), plus the scanner's 33 tests inside the cloud environment.
+4. **Measure** the cycle cost against the 10.75-credit Coordinator cycle recorded at 17:28 ET, and log the before → after.
+5. Guard and the Coordinator were **not touched** in this version.
+
+No schedules created, no `control.json` bound, no orders placed anywhere. Trading stays locked.
+
+---
+
 ## Changelog
+
+- 2026-11-19 06:50 SGT (2026-11-18 17:50 ET / 22:50 UTC) — Version 8 logged. Scout v6 live (`updated_at 2026-11-19T06:48:48+08:00`): entry conditions 1–5 and 7 move out of the model and into `mag7-orb-scan` v2.0.0 (`scan.py`, 33 passing tests, 11,766-byte zip); Scout now runs `--window-only`, then one snapshot + eight 15-minute bar calls, writes `scan-input.json`, runs the scanner, reads `scan-out.json`, and calls `news_search` only for tickers the scanner passed. Bash enabled on Scout with `always_allow` (scheduled cycles have nobody to answer a prompt) and scoped by prompt to `python3 scan.py` plus one `find` fallback; 11 moomoo order/crypto/account tools denied at template level. Model unchanged: `qfmodel` at 0.04 is already the cheapest enabled factor (next tier 0.1). Skill **not yet bound** — QCA has no upload call, so the zip needs one manual import; until then Scout fails closed with `scanner unavailable`. Guard and Coordinator untouched. No schedules, no control.json, no orders.
 
 - 2026-11-19 06:28 SGT (2026-11-18 17:28 ET / 22:28 UTC) — Version 7 logged. F5 fixed: the Coordinator now carries `vault_00vuyztkv9hj44n7lmf7` and the moomoo MCP declaration (Vaults are Session-scoped and children inherit only the Session's Vaults), while `tools` stays `enabled_tools: []` with no `mcp_toolset`, so it still has no callable capability; prompt v2 adds `## Tools on this template`. Retest session `sess_00vwqk4s9wirklp107qu`: Scout's child thread read live moomoo quotes and Guard's child thread rebuilt state from the broker (acc 5829927, 0 positions, $100,000, 0 orders, $0 day P&L); Guard rejected all 7 on entry condition 1 (17:28 ET), reconfirmed `control.json` missing → kill=true, and the session ended `ORDERS PLACED: 0`. Guard v6 rewrites R10: peak equity = max($100,000, live equity, highest equity in logs/decisions.jsonl), never unknown, never a reason to block. `.env` PAT replaced; `list_forward_templates` returned **200**. No schedules created, no control.json bound anywhere, no orders placed.
 
