@@ -3,12 +3,13 @@
   "name": "Coordinator",
   "description": "Slack-facing coordinator: relays Scout's proposals to Guard unchanged, forwards human replies verbatim, posts Guard's output to Slack. Never approves, never trades.",
   "version_record": {
-    "label": "v2 (session-vault credential plumbing)",
-    "created_at": "2026-11-19T06:27:39+08:00",
-    "updated_at": "2026-11-19T06:27:39+08:00",
+    "label": "v7 (waiting-turn placeholder is a single '.')",
+    "created_at": "2026-11-19T07:39:01+08:00",
+    "updated_at": "2026-11-19T07:39:01+08:00",
     "first_created_at": "2026-11-18T23:25:29+08:00",
-    "previous_version_record": "2026-11-18T23:32:15+08:00 (v1 files-unbind revision)"
+    "previous_version_record": "2026-11-19T07:36:25+08:00 (v6: tool-call turn carries no text)"
   },
+  "schedule_creation_enabled": false,
   "model": { "id": "qfmodel", "effort": "medium", "context_window": 200000 },
   "environment_id": "env_00vvjrnc0mtq9didfiwt",
   "status": "active",
@@ -32,9 +33,13 @@
   },
   "environment_variables": {},
   "notes": [
-    "Zero tools on purpose: the coordinator cannot read a quote, an account or a file, so it cannot fabricate market data or approve anything.",
+    "Zero tools on purpose: the coordinator cannot read a quote, an account or a file, so it cannot fabricate market data or approve anything. That is also why the quiet-cycle record is the status line it writes inside its one message, not a file it writes.",
     "The Vault and the moomoo MCP server on this template are credential plumbing only. Vaults are Session-scoped, so a coordinator with vaults {} gave its child threads no credential to authenticate moomoo with. The declaration grants the coordinator no callable tool: tools[] still has enabled_tools [] and no mcp_toolset.",
     "Forward multiagent binds children by name and template_id only; versions cannot be pinned there, so the child version pins are their version-record timestamps in agents/scout/config.json and agents/guard/config.json.",
-    "file_00vvlnlvug6pt3dswcqt (a control.json with kill=false) was bound here at creation as leftover from the Guard v3 binding and was unbound at 23:32:15 SGT. No kill=false control file is bound to any template."
+    "file_00vvlnlvug6pt3dswcqt (a control.json with kill=false) was bound here at creation as leftover from the Guard v3 binding and was unbound at 23:32:15 SGT. No kill=false control file is bound to any template.",
+    "v3 adds the cost gate: Guard is called only when Scout reports at least one BUY, at least one open position, or an unreadable position count. Flatten and daily-report runs always call Guard.",
+    "schedule_creation_enabled is false on all three templates. The v4 prompt write replaced tools[] wholesale and dropped the schedule-tool denial, so the flag is the standing guard; re-add the always_deny mcp_toolset for forward-built-in-tools if a future write restores it.",
+    "v4 to v7 are one-message iterations against an observed defect: the coordinator kept posting an interim sentence while Scout ran. v4 said 'one message per run', v5 named the forbidden notices, v6 added the mechanism (text in a tool-call turn is posted separately). sess_00vwwnzicnrpckokwn08 still posted one sentence, so v7 accepts the unavoidable waiting-turn message and fixes its content to a single '.'.",
+    "The waiting-turn message is structural, not a prompt slip: the create_agent tool returns 'Created agent thread' immediately, the child answers minutes later, and the turn that ends while the child runs carries text. Two prompts could not suppress it; a single '.' is the deterministic floor."
   ]
 }

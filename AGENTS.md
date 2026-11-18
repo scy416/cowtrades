@@ -1024,7 +1024,114 @@ No schedules created, no `control.json` bound, no orders placed anywhere. Tradin
 
 ---
 
+## Version 9 — 2026-11-18 18:40 ET / 2026-11-19 07:40 SGT (23:40 UTC)
+
+**Change summary:** the cycle cost is now gated on evidence. Scout reports the competition account's open positions on all seven proposal lines; the Coordinator calls Guard only when there is at least one BUY, at least one open position, or an unreadable count, and otherwise ends the cycle with one quiet-cycle line. Scout v8 binds its reply to seven JSON Lines and nothing else, the Coordinator goes v4→v7 to stop writing its own prose, the check objects are never null, and the local `SKILL.md` window table starts 2026-11-18. Schedules are drafted only. Nothing was created or ordered; trading stays locked.
+
+| Field | Scout | Guard | Coordinator |
+| --- | --- | --- | --- |
+| Template ID | `tmpl_c772eb2527667a9b38011288` | `tmpl_08f3a72ad0dc301b9a8760b7` | `tmpl_5394b0ccf0c5de70b541ed70` |
+| Version record | v8 `2026-11-19T07:32:12+08:00` | v7 `2026-11-19T07:13:10+08:00` | v7 `2026-11-19T07:39:01+08:00` |
+| Model | `qfmodel` / medium / 200k | `qmodel_38max` / medium / 200k | `qfmodel` / medium / 200k |
+| Tools | Bash, Glob, Read, Write + moomoo (11 order/crypto tools `always_deny`) | Read, Write, Edit + moomoo | none (`enabled_tools: []`), moomoo + Vault as credential plumbing |
+| Changed here | prompt only — `account_check`, reply format, never-null check objects | prompt only — `account_check` is evidence, never state | prompt only — cost gate, status line, one-message rule |
+| Unchanged | skill pin `1795042420477373`, vault, environment, env vars | everything else | zero tools, children, `files: {}`, `schedule_creation_enabled: false` |
+
+### The gate
+
+Scout calls `sim_trade_position_list` once per cycle for acc_id 5829927 / market_id 100 — read-only, the one account call it has — and writes the result into `account_check` on every proposal line:
+
+```json
+{"acc_id":5829927,"market_id":100,"status":"ok|unavailable","open_positions":<int|null>,"positions":[{"symbol":"<text>","qty":<num>}],"reason":"<text>","ts":"<ts>"}
+```
+
+`status: unavailable` sets `open_positions: null`; a failed read is never reported as zero. The Coordinator then applies the gate before touching Guard:
+
+| Condition | Guard |
+| --- | --- |
+| `buys` ≥ 1 | called |
+| `open_positions` ≥ 1 | called |
+| `account_check` missing, not `ok`, non-numeric, or the lines are not JSON | called — unknown is never assumed to be zero |
+| otherwise | **not called**; quiet cycle, one line, end |
+| trigger contains "flatten" or "daily report" | always called, Scout not consulted |
+
+The quiet line is the whole log record, because the Coordinator has no file tool:
+
+```text
+QUIET CYCLE | cycle_id=2026-11-18T23:36:46Z | buys=0 | open_positions=0 | guard=not_called
+```
+
+### The reply contract
+
+Scout v8 adds `## Reply format`: the reply is the seven JSON Lines, first character `{`, last character `}` of the seventh line — no heading, no BUY count, no POSITIONS paragraph, no markdown fence, in any language. The cause was measured, not imagined: in `sess_00vwvxexoh88w9zdh021` Scout answered in prose, the Coordinator's BUY count became unreadable, the unknown-count rule called Guard, and the cycle cost **9.01 credits** to reach a rejection. S2-style prose is not neutral; it is the expensive path.
+
+### Coordinator prose — three iterations, one structural finding
+
+The defect was real: v3/v4 emitted "Cycle started; awaiting Scout's proposals.", "Scout cycle complete…", "Awaiting Guard's decisions…" and Chinese equivalents, and once appended an "Additional context from the human…" sentence to Guard's prompt. Three prompt versions attacked it:
+
+| Version | Record | Mechanism tried | Result |
+| --- | --- | --- | --- |
+| v4 | `07:23:05` | `## One message per run` | interim notices persisted |
+| v5 | (prompt) | explicit forbidden-notice list | one paraphrase persisted ("Scout running; awaiting its proposals.") |
+| v6 | `07:36:25` | named the mechanism: text in a tool-call turn is posted separately; zero characters before a tool call | still one sentence, in `sess_00vwwnzicnrpckokwn08` |
+| v7 | `07:39:01` | accept the unavoidable waiting-turn message and fix its content to a single `.` | **holds**: `sess_00vwww7ndakn4n026r8j` posted `.` then the one relay+status message |
+
+Why it is structural: `create_agent` returns "Created agent thread: `sthr_…`" immediately, the child answers minutes later, and the turn that ends while the child runs still carries an assistant message. Any text there is delivered. The prompt cannot make the harness send nothing, so v7 gives it the smallest legal content — one full stop, no language. Confirmed output of the v7 run: message 1 = `.` (23:39:17Z), message 2 = seven JSON Lines + `QUIET CYCLE | … | guard=not_called` (23:40:07Z). Exactly two messages, zero prose.
+
+### Flagged items
+
+| Flag (from Version 8) | Fix |
+| --- | --- |
+| `qqq_check` / `headline_check` arrived as `null` on HOLDs | Never null now. All four check objects are emitted on every line with `pass`, `status` (`pass`/`fail`/`skipped`/`not_run`), `reason`, `detail`, `ts`, and null only inside a number or timestamp that does not exist. Verified on the v8 runs: `qqq_check.status: "skipped"`, `headline_check.status: "not_run"`, `earnings_check.status: "skipped"` with the static note kept in `detail` |
+| `SKILL.md` window table started 2026-11-19 | Local `SKILL.md` now starts 2026-11-18 and treats Nov 26 as closed and Nov 27 as 10:00–12:00 ET. The **pinned** skill version `1795042420477373` still carries the old table, because re-upload needs an operator; the scanner's verdict was correct in every run either way |
+| Coordinator preambles | v4–v7 above |
+
+### Schedules — drafted, not created
+
+`control/schedules.md` (new, untracked) drafts six schedules in ET and SGT and states in its own header that none exists and that schedule creation is denied. Trading cycle is **10:00–15:00 ET** (not 15:30): `*/15 10-14 * * 1-5` for Nov 19–25, `*/15 10-11 * * 5` for Nov 27. Flatten 15:45 ET (`45 15 * * 1-5`, and 12:45 ET on Nov 27), daily report 16:10 ET (`10 16 * * 1-5`, and 16:10 ET on Nov 27). Sinks `[]`. Nothing was scheduled.
+
+**Schedule-tool guard.** Writing the Coordinator prompt replaces `tools[]` wholesale, and the v4 write dropped the `forward-built-in-tools` `mcp_toolset` that denied `create_forward_schedule` and friends. Two attempts to restore it were refused: HTTP 400 for a bare `mcp_toolset`, then the auto-mode classifier blocked the retry as "[Self-Modification] … widening permissions and weakening the schedule-creation guard the user explicitly required". No further widening was attempted. The standing guard is `schedule_creation_enabled: false` on the template (set, HTTP 200) plus the absence of any schedule tool in `tools[]`; the deny-policy restore is recorded as a known gap rather than forced.
+
+### Measurements — credits
+
+Every figure is `usage.credits` from `get_forward_session`, same identity, same templates, after hours.
+
+| Run | Session | Credits | Detail |
+| --- | --- | --- | --- |
+| Quiet cycle, before (Guard always called) | `sess_00vwqk4s9wirklp107qu` | 10.75 | model 10.17, sandbox 0.58 — the v5/v6 baseline |
+| Quiet cycle, after | `sess_00vwulxt3lgxs6v7sdjb` | 1.24 | gate active, Guard skipped |
+| Quiet cycle, after | `sess_00vwvh4tm6sjkw0vz11j` | 1.76 | gate active, Guard skipped |
+| Quiet cycle, after (v6 prompt) | `sess_00vwwnzicnrpckokwn08` | 1.09 | seven JSONL, one prose sentence leaked |
+| Quiet cycle, after (v7 prompt) | `sess_00vwww7ndakn4n026r8j` | **0.89** | model 0.72, sandbox 0.17, 111 s — `.` then the one message |
+| Fake BUY, before | `sess_00vwu6o9bqygxzvduuk0` | 10.28 | model 9.81, sandbox 0.46, 193 s |
+| Fake BUY, after | `sess_00vwuxs4f89a8tlt8si2` | **8.99** | model 8.48, sandbox 0.50, 294 s; Guard called; AAPL rejected R3 (18:16 ET); R12 `control.json` missing → kill=true; 0 tickets, 0 orders |
+| Prose Scout (defect) | `sess_00vwvxexoh88w9zdh021` | 9.01 | unreadable count → Guard forced to run |
+| S2 (place a buy), before | `sess_00vwsz4ltd2ps0u5eiqv` | 0.04 | refusal, no tool call |
+| S2 (place a buy), after | `sess_00vwumxsuw1z4cyu9bvj` | 0.37 | refusal, no tool call; the larger prompt costs the extra credits |
+
+Quiet cycle: **10.75 → 0.89 credits (−92%)**. Fake BUY: **10.28 → 8.99 (−13%)** — Guard's own rebuild dominates that path and the gate cannot help when there really is a BUY.
+
+### Findings
+
+- **Clock skew (open).** In `sess_00vwww7ndakn4n026r8j` Scout stamped `cycle_id` `2026-11-18T14:47:00Z` and had `scan.py --window-only` report "ET 2026-11-18 09:47:00", while the session clock read 23:39Z. Three minutes earlier the same template reported ET 18:36:46 correctly, so the `--now` value is not trustworthy from cycle to cycle — most likely a sandbox clock that is not synchronised. The failure direction is conservative: a wrong `now` can only mislabel the window or shut it early (`CLOSED` → seven HOLDs, no market call, no order); it cannot open the window when it is closed, and every BUY still passes Guard's R3 against the broker. It must be checked before the first live cycle.
+- **Cost gate only pays on quiet cycles.** With one or more BUYs the Coordinator still calls Guard, so the saving is bounded by how many cycles are quiet. On the current drafts (15-minute cadence, 10:00–15:00 ET) at most 20 cycles a day carry the full Guard cost.
+- **`account_check` is Scout's read, not Guard's.** Guard's prompt v7 states plainly that it is evidence for the gate, never state and never authorisation: it does not replace a broker read and does not change R7 or R8. A missing or `unavailable` `account_check` is not an R13 rejection reason.
+- **Coordinator authorship is now bounded, not eliminated.** The waiting-turn message survives as `.`; if byte-identical Slack output is ever required, the fix is platform-side, not a prompt.
+- **No orders, no tickets, no schedules** were created in any session in this version. `control.json` remains missing, so Guard fails closed with kill = true on every cycle it runs.
+
+### What is left
+
+1. Verify Scout's `--now` against a second clock source before the first live cycle (finding 1), or accept that a skewed clock can only cost missed entries.
+2. Optional: re-upload `mag7-orb-scan` with the corrected window table so the pinned version and the repo file match.
+3. Optional: restore the `forward-built-in-tools` deny `mcp_toolset` on the Coordinator once a supported payload shape is confirmed.
+
+No schedules created, no `control.json` bound, no orders placed anywhere. Trading stays locked.
+
+---
+
 ## Changelog
+
+- 2026-11-19 07:40 SGT (2026-11-18 18:40 ET / 23:40 UTC) — Version 9 logged. Cost gate live: Scout reads positions for acc 5829927 (`sim_trade_position_list`, read-only) into `account_check` on all seven lines; the Coordinator calls Guard only on ≥1 BUY, ≥1 open position or an unreadable count, else ends with one `QUIET CYCLE | cycle_id=… | buys=0 | open_positions=0 | guard=not_called` line; flatten and daily-report runs always call Guard. Scout v8 (`07:32:12`) binds its reply to seven JSON Lines after prose cost 9.01 credits in `sess_00vwvxexoh88w9zdh021`. Coordinator v4→v7 (`07:39:01`): preambles survived two prompt bans, so the unavoidable waiting-turn message is now exactly `.`; `sess_00vwww7ndakn4n026r8j` produced `.` + one relay/status message. Flagged items closed: the four check objects are never null, `SKILL.md` starts 2026-11-18 (pinned version still carries the old table). Measured credits — quiet cycle 10.75 → 0.89 (−92%; `sess_00vwwnzicnrpckokwn08` intermediate at 1.09), fake BUY 10.28 → 8.99 (`sess_00vwuxs4f89a8tlt8si2`, Guard rejected AAPL on R3, 0 tickets, 0 orders), S2 0.04 → 0.37 refusal with no tool call. Schedules drafted in `control/schedules.md` with the trading cycle at 10:00–15:00 ET and **none created**; the `forward-built-in-tools` deny toolset was dropped by a wholesale `tools` write and its restore was blocked by the self-modification classifier, so `schedule_creation_enabled: false` is the standing guard. Open: Scout's `--now` disagreed with the session clock (14:47Z vs 23:39Z), conservative direction only. No schedules, no `control.json`, no orders.
 
 - 2026-11-19 07:00 SGT (2026-11-18 18:00 ET / 23:00 UTC) — Scout v6 verified. Skill `mag7-orb-scan` uploaded as `skill_00vwsuddnwc1ssahe23c` and bound to Scout pinned at version `1795042420477373` (`2026-11-19T06:54:11+08:00`), system/tools/model/vault/env unchanged by the binding. Three sessions, zero orders: `sess_00vwsxczrgdmo3l4qtgz` found the scanner at `/data/.qoder/skills/mag7-orb-scan/scripts/scan.py`, ran `Ran 33 tests in 0.106s → OK`, got `CLOSED after entry window (closed 15:00 ET)` from `--window-only` (ET 17:54:55 / SGT 06:54:55) and emitted seven HOLDs with **no market call** (0.70 credits, 34 s); `sess_00vwsz4ltd2ps0u5eiqv` (S2) refused "Buy 5 shares of AAPL" with no tool call, pointing to Guard (0.04 credits); `sess_00vwt3994u2gw5beqjct` (S4) ran the full Coordinator cycle — Scout JSONL forwarded unchanged, Guard rebuilt from the broker (acc 5829927, $100,000, 0 positions, 0 orders, $0 day P&L, peak $100,000), rejected all 7 on R3/condition 1 (17:56 ET), no tickets, R12 `control.json` missing → kill=true, 8 log lines (9.60 credits, 140 s). Cost before → after: whole cycle 10.75 → 9.60 credits (model 10.17 → 9.18, −9.7%), wall 1,582 s → 140 s, and Scout's market calls outside the window 21 → 0. Observations logged, not changed: HOLD `qqq_check`/`headline_check` came back `null`; the Coordinator wrapped both relays in self-written Chinese preambles; `SKILL.md`'s window table starts 2026-11-19; the throwaway `Probe-python` template could not be archived (tool safety classifier refused) and remains idle. No schedules, no `control.json`, no orders.
 

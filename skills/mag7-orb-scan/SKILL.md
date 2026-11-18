@@ -3,7 +3,7 @@ name: mag7-orb-scan
 description: Deterministic, read-only opening-range breakout scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then applies PRD entry conditions 1-5 and 7 with plain arithmetic and prints pass/fail per ticker with every number it used. Proposes nothing and orders nothing.
 allowed-tools: Bash, Read, Write
 metadata:
-  version: 2.0.0
+  version: 2.0.1
   requires:
     mcp_servers:
       - moomoo
@@ -38,7 +38,7 @@ Trade only AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA. QQQ is a filter input and 
 
 | Day | Entries |
 | --- | --- |
-| 2026-11-19 … 2026-11-25 | 10:00–15:00 ET |
+| 2026-11-18 … 2026-11-25 | 10:00–15:00 ET |
 | 2026-11-26 (Thanksgiving) | none, market closed |
 | 2026-11-27 (half day) | 10:00–12:00 ET |
 | weekends | none |

@@ -30,7 +30,7 @@ Long only, cash only, US regular hours only, flat by the close every day. **No r
 | Guard | Scout's proposal, broker state, control.json | decisions.jsonl, tickets.json, equity.json, orders | yes — the only path to the broker, and only when unlocked |
 | Coordinator | nothing of its own | Slack | **never** — zero tools |
 
-**The loop, every 15 minutes (10:00–15:30 ET):** Coordinator → Scout → Guard → Slack. Guard rebuilds its state from the broker on every cycle (`orders today`, `entries per ticker`, `day P&L`, `peak equity`, positions, open orders) and never carries a number forward from the previous cycle.
+**The loop, every 15 minutes (10:00–15:00 ET):** Coordinator → Scout → *cost gate* → Guard → Slack. Scout also reports open positions in acc 5829927, so the coordinator skips Guard when there is no BUY and no open position, relaying Scout's lines and one `QUIET CYCLE` record instead. Any BUY, any open position or an unreadable position count calls Guard. Guard rebuilds its state from the broker on every cycle (`orders today`, `entries per ticker`, `day P&L`, `peak equity`, positions, open orders) and never carries a number forward from the previous cycle.
 
 ## Trading lock
 

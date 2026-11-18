@@ -53,9 +53,11 @@ Scout thinks and Guard acts. Each runs in its own session so Guard cannot be tal
 
 **Proposal format (Scout → Guard):** ticker, side (BUY or HOLD), proposed limit price, stop price, target price, opening-range high and low, QQQ check, earnings check, headline check, and the timestamp of every quote used.
 
-**The 15-minute loop (10:00–15:30 ET):**
+**The 15-minute loop (10:00–15:00 ET):**
 
 &#91;embedded content: the 15-minute loop · Scout proposes, Guard decides\]
+
+Scout reports open positions with its proposals, so the coordinator can skip Guard on a quiet cycle: no BUY and no open position means the coordinator relays Scout's seven lines, writes one quiet-cycle record and stops. Any BUY, any open position, or an unreadable position count still calls Guard. Flatten and daily-report runs always call Guard.
 
 Each cycle also checks open positions for exits (target, move to breakeven, time stop). The 15:45 ET flatten runs as its own schedule.
 

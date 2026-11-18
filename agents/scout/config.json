@@ -3,10 +3,10 @@
   "name": "Scout",
   "description": "Mag 7 opening-range breakout proposer. Collects quotes and today's 15-minute bars, runs the deterministic mag7-orb-scan scanner, judges headlines for the survivors, and emits BUY/HOLD proposals with dated evidence. Never places orders.",
   "version_record": {
-    "label": "v6 + skill pinned (deterministic scanner, Bash for scan.py only)",
-    "created_at": "2026-11-19T06:54:11+08:00 (skill-binding version record)",
-    "updated_at": "2026-11-19T06:54:11+08:00 (skill-binding version record)",
-    "previous_version_record": "2026-11-19T06:48:48+08:00 (v6 prompt + tools)"
+    "label": "v8 (reply is the seven JSON Lines and nothing else)",
+    "created_at": "2026-11-19T07:32:12+08:00",
+    "updated_at": "2026-11-19T07:32:12+08:00",
+    "previous_version_record": "2026-11-19T07:12:19+08:00 (v7: account_check for the coordinator's cost gate)"
   },
   "model": { "id": "qfmodel", "effort": "medium", "context_window": 200000 },
   "environment_id": "env_00vvjrnc0mtq9didfiwt",
@@ -57,6 +57,10 @@
     "Order-capable moomoo tools are denied at the template level, so the prompt ban is backed by the platform rather than by the model's goodwill.",
     "Scout never receives entries_today: it does not observe fills, so condition 7 stays with Guard's R8.",
     "Skill is pinned to version 1795042420477373. If it is ever unbound or the version disappears, Scout fails closed with 'scanner unavailable' instead of guessing.",
-    "Verified in the cloud 2026-11-19 06:54-06:59 SGT: 33 tests OK, window gate prints CLOSED with zero market calls, S2 refusal, and a full Coordinator cycle ending with 0 orders and 0 tickets."
+    "v7 adds one read-only account call, sim_trade_position_list for acc 5829927 / market_id 100, and reports it as account_check on all seven lines. The coordinator uses that count as its cost gate; Guard never treats it as state.",
+    "Skill still pinned to 1795042420477373 at v7. The local SKILL.md window table changed (starts 2026-11-18), but a re-upload needs an operator and a new numeric version, so the pinned artifact and the repo copy differ by that one row.",
+    "Verified in the cloud 2026-11-19 07:12-07:20 SGT: 33 tests OK, window gate prints CLOSED with zero market calls, S2 refusal, a quiet cycle at 1.24 credits, and a gated Guard cycle at 8.99 credits with 0 orders.",
+    "v8 adds '## Reply format': the reply is the seven JSON Lines, first character '{', last character '}' of the seventh line. Cause: in session sess_00vwvxexoh88w9zdh021 Scout answered in prose, the coordinator could not count BUYs, Guard ran anyway and the cycle cost 9.01 credits for nothing.",
+    "Verified after v8 in sess_00vwwadz6zw8wpuw16w1 and sess_00vwwnzicnrpckokwn08: exactly seven JSON Lines, no prose, account_check ok with 0 open positions."
   ]
 }
