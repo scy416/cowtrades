@@ -1,0 +1,6 @@
+{
+  "samples": [
+    { "ts": "2026-11-18T15:27:30Z", "equity": 100000, "source": "Guard read, acc 5829927, sim_trade_cash_info total_asset" }
+  ],
+  "note": "One sample only: a single point cannot draw a curve. Guard appends {ts, equity} to its equity.json after each successful live read; this file is the dashboard's copy of that series and is not written by the server."
+}

@@ -1,0 +1,19 @@
+{
+  "connected": true,
+  "source": "Guard dry-run session sess_00vvozruovcapkqijc3b: sim_trade_account_list, sim_trade_cash_info, sim_trade_position_list, sim_trade_history_order_list (Moomoo MCP, read-only)",
+  "observed_at": "2026-11-18T15:27:30Z",
+  "account": {
+    "acc_id": "5829927",
+    "name": "Moomoo x Qoder AI Paper Trading Agent Challenge",
+    "market_id": 100
+  },
+  "equity": 100000,
+  "cash": 100000,
+  "day_pnl": 0,
+  "peak_equity": null,
+  "positions": [],
+  "open_orders": [],
+  "orders_today": 0,
+  "entries_today": 0,
+  "note": "Static snapshot written by hand from a read-only Guard read; this server cannot reach the Moomoo MCP (account tools fail with MCP error -32603 outside an agent session), so nothing here refreshes on its own. peak_equity is null on purpose: the broker returned no equity history and Guard treats unknown drawdown as no-new-entries."
+}

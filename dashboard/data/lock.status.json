@@ -1,0 +1,9 @@
+{
+  "state": "locked",
+  "kill": true,
+  "stage": 1,
+  "checked_at": "2026-11-18T15:28:12Z",
+  "source": "control.json is not bound to the Guard template (files: {}), so Guard reads no control file and fails closed",
+  "reason": "Guard fail-closed: no control.json bound; every cycle logs 'Control file missing -> kill = true' and places no orders",
+  "evidence": "Guard dry-run session sess_00vvozruovcapkqijc3b, 2026-11-18T15:27:28Z"
+}

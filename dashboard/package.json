@@ -1,0 +1,11 @@
+{
+  "name": "mag7-scout-guard-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local read-only dashboard for the Scout/Guard Mag 7 paper-trading system",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  }
+}

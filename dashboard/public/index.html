@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scout &amp; Guard — Mag 7 paper trading</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <h1>Scout &amp; Guard</h1>
+        <span class="muted">Mag 7 paper trading · read-only</span>
+      </div>
+      <div class="topbar-right">
+        <span id="generated" class="muted"></span>
+        <button id="refresh" class="btn">Refresh</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner">loading…</div>
+
+    <main class="grid">
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Account</h2>
+          <span id="account-badge" class="badge"></span>
+        </div>
+        <div id="account" class="stats"></div>
+        <p id="account-note" class="note"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Today</h2>
+          <span id="today-badge" class="badge"></span>
+        </div>
+        <div id="today" class="stats"></div>
+      </section>
+
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Equity curve</h2>
+        </div>
+        <div id="curve"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Rejections by rule</h2>
+        </div>
+        <div id="rules" class="rules"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Positions</h2>
+          <span id="positions-badge" class="badge"></span>
+        </div>
+        <div id="positions"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Open orders</h2>
+          <span id="orders-badge" class="badge"></span>
+        </div>
+        <div id="orders"></div>
+      </section>
+
+      <section class="card span-2">
+        <div class="card-head">
+          <h2>Agents &amp; cycles</h2>
+          <span id="qca-badge" class="badge"></span>
+        </div>
+        <div id="agents"></div>
+      </section>
+
+      <section class="card span-3">
+        <div class="card-head">
+          <h2>Decision log</h2>
+          <span id="log-badge" class="badge"></span>
+        </div>
+        <div class="table-wrap">
+          <table id="log">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Agent</th>
+                <th>Ticker</th>
+                <th>Action</th>
+                <th>Rule</th>
+                <th>Ticket</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span class="muted"
+        >Sources: logs/decisions.jsonl · dashboard/data/*.json · Qoder Cloud API (server-side PAT). No
+        order capability anywhere in this dashboard.</span
+      >
+    </footer>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
