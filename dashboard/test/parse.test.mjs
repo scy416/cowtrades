@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { isRunPayload, normalizeText, parseRun, runKind } from "../lib/parse.mjs";
+
+const QUIET = "QUIET CYCLE | cycle_id=2026-11-19T15:00:12Z | buys=0 | open_positions=0 | guard=not_called";
+const STATUS_CYCLE = "STATUS | cycle_id=2026-11-19T15:15:04Z | buys=1 | open_positions=0 | guard=called";
+const STATUS_RUN = "STATUS | run=daily_report | guard=called";
+const PREFLIGHT_OK = "PRE-FLIGHT OK";
+const PREFLIGHT_FAIL = "PRE-FLIGHT FAILED: acc name mismatch (5829927)";
+
+const BUY_BLOCK = [
+  "ORDER T-20261119-AAPL-01 AAPL BUY 40 @ 231.12 | stop 228.20 | target 236.96 | order_id SO-9911",
+  "FILL T-20261119-AAPL-01 AAPL 40 @ 231.08",
+  "STOP AAPL 40 @ 228.20 | order_id SO-9912",
+].join("\n");
+
+const EXIT_LINE = "EXIT AAPL 40 @ 236.90 | target reached | P&L 232.80";
+
+test("quiet cycle line", () => {
+  const p = parseRun(QUIET);
+  assert.equal(isRunPayload(p), true);
+  assert.deepEqual(p.status, {
+    type: "quiet",
+    cycle_id: "2026-11-19T15:00:12Z",
+    buys: 0,
+    open_positions: 0,
+    guard: "not_called",
+  });
+  assert.equal(runKind(p), "cycle");
+});
+
+test("status cycle line", () => {
+  const p = parseRun(STATUS_CYCLE);
+  assert.equal(p.status.type, "cycle");
+  assert.equal(p.status.buys, 1);
+  assert.equal(p.status.guard, "called");
+});
+
+test("status run lines", () => {
+  const report = parseRun(STATUS_RUN);
+  assert.equal(report.status.type, "run");
+  assert.equal(report.status.run, "daily_report");
+  assert.equal(runKind(report), "report");
+
+  const flatten = parseRun("STATUS | run=flatten | guard=called");
+  assert.equal(runKind(flatten), "flatten");
+
+  const pre = parseRun("STATUS | run=pre-flight | guard=called");
+  assert.equal(pre.status.run, "preflight");
+  assert.equal(runKind(pre), "preflight");
+});
+
+test("pre-flight one-liners", () => {
+  const ok = parseRun(PREFLIGHT_OK);
+  assert.deepEqual(ok.preflight, { ok: true, reason: null });
+  assert.equal(runKind(ok), "preflight");
+
+  const bad = parseRun(PREFLIGHT_FAIL);
+  assert.equal(bad.preflight.ok, false);
+  assert.match(bad.preflight.reason, /acc name mismatch/);
+});
+
+test("buy with fill and stop", () => {
+  const p = parseRun(BUY_BLOCK);
+  assert.equal(p.notify.length, 3);
+  const [order, fill, stop] = p.notify;
+  assert.deepEqual(order, {
+    type: "ORDER",
+    ticket_id: "T-20261119-AAPL-01",
+    ticker: "AAPL",
+    side: "BUY",
+    shares: 40,
+    limit: 231.12,
+    stop: 228.2,
+    target: 236.96,
+    order_id: "SO-9911",
+  });
+  assert.deepEqual(fill, { type: "FILL", ticket_id: "T-20261119-AAPL-01", ticker: "AAPL", shares: 40, price: 231.08 });
+  assert.deepEqual(stop, { type: "STOP", ticker: "AAPL", shares: 40, price: 228.2, order_id: "SO-9912" });
+});
+
+test("exit with pnl", () => {
+  const p = parseRun(EXIT_LINE);
+  assert.deepEqual(p.notify[0], {
+    type: "EXIT",
+    ticker: "AAPL",
+    shares: 40,
+    price: 236.9,
+    reason: "target reached",
+    pnl: 232.8,
+  });
+});
+
+test("rejections, errors, kill switches", () => {
+  const text = [
+    "REJECT T-20261119-NVDA-01 NVDA R3 outside the entry window",
+    "REJECT cycle-abc TSLA R4 quote is stale",
+    "ERROR sim_trade_input_order | broker returned 500",
+    "NO-STOP META stop could not be placed, sold at market",
+    "R9 TRIGGERED day_pnl -1520.40 | no new entries today",
+    "R10 TRIGGERED drawdown -5.20% | flattened, human review required",
+  ].join("\n");
+  const p = parseRun(text);
+  const rejectsSeen = p.notify.filter((n) => n.type === "REJECT");
+  assert.deepEqual(rejectsSeen.map((n) => n.rule), ["R3", "R4"]);
+  const byType = Object.fromEntries(p.notify.map((n) => [n.type, n]));
+  assert.equal(byType.ERROR.what, "sim_trade_input_order");
+  assert.equal(byType["NO-STOP"].ticker, "META");
+  assert.equal(byType.R9.day_pnl, -1520.4);
+  assert.equal(byType.R10.drawdown, "-5.20%");
+});
+
+test("bullet and bold decoration from a relay is tolerated", () => {
+  const p = parseRun("- **QUIET CYCLE** | cycle_id=2026-11-19T16:00:00Z | buys=0 | open_positions=1 | guard=not_called");
+  assert.equal(p.status.type, "quiet");
+  assert.equal(p.status.open_positions, 1);
+});
+
+test("chat text and listings are not run payloads", () => {
+  for (const text of [
+    "",
+    "wassup",
+    "hello",
+    "Ok everything is setup well to trade today?",
+    "Scout cycle complete for 2026-11-19; awaiting Guard.",
+    "Guard 本轮评估结果如下（原文转发）",
+    "Schedules: mag7-cycle-A-2026-11-19-to-25 at */15 10-14 * * 1-5",
+    ".",
+  ]) {
+    const p = parseRun(text);
+    assert.equal(isRunPayload(p), false, `should not parse: ${text}`);
+  }
+});
+
+test("equity and day pnl are picked out of Guard prose", () => {
+  const p = parseRun([
+    "State rebuilt from broker: equity $100,000, 0 positions, 0 orders today, day P&L $0.",
+    QUIET,
+  ].join("\n"));
+  assert.equal(p.equity, 100000);
+  assert.equal(p.dayPnl, 0);
+});
+
+test("scout proposal json lines are kept but never make a run payload on their own", () => {
+  const line = '{"cycle_id":"2026-11-19T15:00:00Z","agent":"Scout","ticker":"AAPL","side":"HOLD"}';
+  const p = parseRun(line);
+  assert.equal(p.proposals.length, 1);
+  assert.equal(isRunPayload(p), false);
+});
+
+test("normalizeText collapses trailing whitespace noise", () => {
+  assert.equal(normalizeText("  a  \r\n\n\n b  "), "a \n b");
+});

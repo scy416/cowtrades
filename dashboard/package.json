@@ -6,6 +6,7 @@
   "description": "Local read-only dashboard for the Scout/Guard Mag 7 paper-trading system",
   "scripts": {
     "dev": "node server.mjs",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
   }
 }

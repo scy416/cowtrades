@@ -1,166 +1,99 @@
-// Local, read-only dashboard server.
-// Reads the PAT from .env on the server only. The token is never logged,
-// never echoed in an API response and never sent to the browser.
-
+// Local, read-only dashboard server for the live trading window.
+//
+// Sources (both read-only):
+//   QCA   — Qoder Cloud Agents API, Coordinator sessions and their events (PAT)
+//   Slack — conversations.history on the channel every run posts to (bot token)
+// Secrets are read from .env server-side only; they are never logged, echoed in
+// an API response, or written to disk by this process.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, extname, normalize } from "node:path";
+
+import { loadEnv } from "./lib/env.mjs";
+import { fmtET, fmtSGT, toDate } from "./lib/clock.mjs";
+import { createCache, fetchQcaRuns } from "./lib/qca.mjs";
+import { fetchSlackRuns } from "./lib/slack.mjs";
+import { appendRuns } from "./lib/store.mjs";
+import { buildState } from "./lib/state.mjs";
+import { LIVE_SINCE_ISO } from "./lib/schedules.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, "..");
 const PUBLIC = join(__dirname, "public");
-const PORT = Number(process.env.PORT || 5173);
 
-// ---------- .env (server-side only) ----------
-function loadEnv() {
-  const candidates = [join(REPO, ".env"), join(__dirname, ".env")];
-  for (const p of candidates) {
-    if (!existsSync(p)) continue;
-    const text = readFileSync(p, "utf8");
-    for (const raw of text.split(/\r?\n/)) {
-      const line = raw.trim();
-      if (!line || line.startsWith("#")) continue;
-      const eq = line.indexOf("=");
-      if (eq === -1) continue;
-      const key = line.slice(0, eq).trim();
-      let val = line.slice(eq + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (!(key in process.env)) process.env[key] = val;
-    }
-  }
+const env = loadEnv([join(REPO, ".env"), join(__dirname, ".env")]);
+
+const PORT = Number(process.env.PORT || env.PORT || 5173);
+const POLL_MS = Number(process.env.DASH_POLL_MS || 60000);
+const PAT = env.PAT || "";
+const QCA_BASE = process.env.QCA_BASE_URL || env.QCA_BASE_URL || "https://api.qoder.com/api/v1/forward";
+const QCA_TEMPLATE_ID = env.QCA_TEMPLATE_ID || "tmpl_5394b0ccf0c5de70b541ed70";
+const SLACK_BOT_TOKEN = env.SLACK_BOT_TOKEN || "";
+const SLACK_CHANNEL_ID = env.SLACK_CHANNEL_ID || "C0CKNNTBD6C";
+const LOG_PATH = process.env.DASH_LOG_PATH || join(REPO, "logs", "decisions.jsonl");
+const TRAILING_HISTORY = toDate("2026-11-18T00:00:00Z"); // test/dry-run lines, shown in the TEST tab only
+
+const eventCache = createCache();
+let state = null;
+let polling = false;
+let lastPollIso = null;
+let lastError = null;
+
+function log(msg) {
+  console.log(`[${fmtSGT(new Date())}] ${msg}`);
 }
 
-loadEnv();
-
-const PAT = process.env.PAT || "";
-const QCA_BASE = process.env.QCA_BASE_URL || "https://api.qoder.com/api/v1/cloud";
-const QCA_SESSIONS_PATH = process.env.QCA_SESSIONS_PATH || "/sessions";
-const QCA_TIMEOUT_MS = 6000;
-
-// ---------- readers ----------
-async function readJson(p, fallback = null) {
+async function poll() {
+  if (polling) return;
+  polling = true;
+  const started = Date.now();
   try {
-    return JSON.parse(await readFile(p, "utf8"));
-  } catch {
-    return fallback;
-  }
-}
+    const [qca, slack] = await Promise.all([
+      fetchQcaRuns({
+        baseUrl: QCA_BASE,
+        token: PAT,
+        templateId: QCA_TEMPLATE_ID,
+        since: TRAILING_HISTORY,
+        cache: eventCache,
+        log,
+      }),
+      fetchSlackRuns({
+        token: SLACK_BOT_TOKEN,
+        channelId: SLACK_CHANNEL_ID,
+        since: TRAILING_HISTORY,
+        log,
+      }),
+    ]);
 
-async function readJsonl(p) {
-  try {
-    const text = await readFile(p, "utf8");
-    const out = [];
-    for (const line of text.split(/\r?\n/)) {
-      const t = line.trim();
-      if (!t) continue;
-      try {
-        out.push(JSON.parse(t));
-      } catch {
-        out.push({ _unparsed: t.slice(0, 200) });
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
+    const cutoff = toDate(LIVE_SINCE_ISO);
+    const all = [...(qca.runs || []), ...(slack.runs || [])];
+    const live = all.filter((r) => toDate(r.at) >= cutoff && r.parse);
+    const test = all.filter((r) => toDate(r.at) < cutoff && r.parse);
 
-function countByRule(decisions) {
-  const counts = {};
-  for (let i = 1; i <= 12; i += 1) counts[`R${i}`] = 0;
-  counts.R13 = 0;
-  counts.other = 0;
-  for (const d of decisions) {
-    if (String(d.action || "").toUpperCase() !== "REJECT") continue;
-    const rule = String(d.rule || "").toUpperCase();
-    if (rule in counts) counts[rule] += 1;
-    else counts.other += 1;
-  }
-  return counts;
-}
-
-async function qcaSessions() {
-  if (!PAT) {
-    return { connected: false, reason: "no PAT in .env" };
-  }
-  const url = QCA_BASE.replace(/\/$/, "") + QCA_SESSIONS_PATH;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), QCA_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${PAT}`, Accept: "application/json" },
-      signal: controller.signal,
-    });
-    const body = await res.text();
-    if (!res.ok) {
-      return {
-        connected: false,
-        status: res.status,
-        reason: `HTTP ${res.status} from ${QCA_SESSIONS_PATH}`,
-        hint: "The session list path is not confirmed for this API; set QCA_SESSIONS_PATH in .env.",
-      };
-    }
-    let parsed;
+    let appended = 0;
     try {
-      parsed = JSON.parse(body);
-    } catch {
-      return { connected: false, status: res.status, reason: "response was not JSON" };
+      appended = appendRuns(LOG_PATH, live);
+    } catch (err) {
+      log(`log append failed: ${err.message}`);
     }
-    const rows = parsed?.data ?? parsed?.items ?? parsed?.sessions ?? [];
-    return {
-      connected: true,
-      count: Array.isArray(rows) ? rows.length : 0,
-      sessions: Array.isArray(rows)
-        ? rows.slice(0, 12).map((s) => ({
-            id: s.id ?? s.session_id ?? null,
-            title: s.title ?? "",
-            status: s.status ?? "",
-            agent: s.template?.name ?? s.agent_name ?? "",
-            model: s.template?.model?.id ?? null,
-            updated_at: s.updated_at ?? null,
-            credits: s.usage?.total_credits ?? null,
-          }))
-        : [],
-    };
+
+    state = buildState({ liveRuns: live, testRuns: test, qca, slack, now: new Date() });
+    state.polled_at = new Date().toISOString();
+    state.log = { path: LOG_PATH.replace(REPO, "."), appended_last_poll: appended };
+    lastPollIso = state.polled_at;
+    lastError = null;
+    log(
+      `poll ${Date.now() - started}ms | qca ${qca.connected ? "ok" : `down (${qca.reason})`} ${live.length} live runs | slack ${slack.connected ? "ok" : `down (${slack.reason})`} ${slack.runs?.length ?? 0} payloads | appended ${appended}`,
+    );
   } catch (err) {
-    return {
-      connected: false,
-      reason: err.name === "AbortError" ? "request timed out" : "request failed",
-    };
+    lastError = err.message;
+    log(`poll failed: ${err.message}`);
   } finally {
-    clearTimeout(timer);
+    polling = false;
   }
 }
 
-async function overview() {
-  const decisions = await readJsonl(join(REPO, "logs", "decisions.jsonl"));
-  const lock = await readJson(join(__dirname, "data", "lock.status.json"));
-  const account = await readJson(join(__dirname, "data", "account.snapshot.json"));
-  const equitySamples = await readJson(join(__dirname, "data", "equity.samples.json"), null);
-  const qca = await qcaSessions();
-
-  return {
-    generated_at: new Date().toISOString(),
-    lock: lock ?? { state: "unknown" },
-    account: account ?? { connected: false },
-    equity: equitySamples ?? { samples: [] },
-    decisions,
-    ruleCounts: countByRule(decisions),
-    qca,
-    sources: {
-      decisions: "logs/decisions.jsonl",
-      lock: "dashboard/data/lock.status.json",
-      account: account ? "dashboard/data/account.snapshot.json" : null,
-      qca: qca.connected ? `${QCA_BASE}${QCA_SESSIONS_PATH}` : null,
-    },
-  };
-}
-
-// ---------- http ----------
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -169,18 +102,40 @@ const MIME = {
   ".svg": "image/svg+xml",
 };
 
+function sendJson(res, code, body) {
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
 
-  if (url.pathname === "/api/overview") {
-    try {
-      const data = await overview();
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(JSON.stringify(data));
-    } catch {
-      res.writeHead(500, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "overview failed" }));
+  if (url.pathname === "/api/state") {
+    if (!state) await poll();
+    if (!state) {
+      sendJson(res, 503, { error: "no state yet", detail: lastError });
+      return;
     }
+    sendJson(res, 200, state);
+    return;
+  }
+
+  if (url.pathname === "/api/refresh" && req.method === "POST") {
+    await poll();
+    sendJson(res, 200, { ok: true, polled_at: lastPollIso, error: lastError });
+    return;
+  }
+
+  if (url.pathname === "/api/health") {
+    sendJson(res, 200, {
+      ok: true,
+      polled_at: lastPollIso,
+      poll_ms: POLL_MS,
+      qca_token: PAT ? "set" : "missing",
+      slack_token: SLACK_BOT_TOKEN ? "set" : "missing",
+      now_sgt: fmtSGT(new Date()),
+      now_et: fmtET(new Date()),
+    });
     return;
   }
 
@@ -193,14 +148,30 @@ const server = createServer(async (req, res) => {
   try {
     await stat(file);
     const body = await readFile(file);
-    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.writeHead(200, {
+      "content-type": MIME[extname(file)] || "application/octet-stream",
+      "cache-control": "no-store",
+    });
     res.end(body);
   } catch {
     res.writeHead(404, { "content-type": "text/plain" }).end("not found");
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`dashboard: http://localhost:${PORT}`);
-  console.log(`PAT loaded server-side: ${PAT ? "yes" : "no"} (value never printed)`);
+server.listen(PORT, "127.0.0.1", async () => {
+  log(`dashboard: http://localhost:${PORT}`);
+  log(`QCA ${QCA_BASE} | PAT ${PAT ? "set" : "MISSING"} (value never printed)`);
+  log(`Slack channel ${SLACK_CHANNEL_ID} | bot token ${SLACK_BOT_TOKEN ? "set" : "MISSING"}`);
+  log(`live window starts ${LIVE_SINCE_ISO} | log ${LOG_PATH}`);
+  await poll();
 });
+
+const timer = setInterval(poll, POLL_MS);
+timer.unref?.();
+
+const shutdown = () => {
+  log("shutting down");
+  server.close(() => process.exit(0));
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

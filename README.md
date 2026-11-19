@@ -71,24 +71,49 @@ cp .env.example .env      # then put your PAT in it: PAT=<your token>
 
 ## Run the dashboard
 
+Tonight, from the repo root:
+
 ```bash
-cd codebase/dashboard
-npm run dev
-# dashboard: http://localhost:5173
+cd codebase/dashboard && npm start
+# open http://localhost:5173
 ```
 
-No dependencies to install — it is a dependency-free Node HTTP server plus three static files.
+One command, no dependencies to install (Node 22+, built-in `fetch`). It reads `codebase/.env` **server-side only**: the PAT and the Slack token never reach the browser, are never logged, and are never written anywhere by the process. Leave it running; the page refreshes itself every 20 s and the server re-polls both sources every 60 s.
 
-| Panel | Source | Today |
+### Where the data comes from
+
+| Source | Call | Used for |
 | --- | --- | --- |
-| Trading locked / unlocked banner | `dashboard/data/lock.status.json` | LOCKED, from the Guard fail-closed state |
-| Equity, cash, day P&L, positions, open orders | `dashboard/data/account.snapshot.json` | real values from a read-only Guard read, **static** — the server cannot reach the Moomoo MCP (account tools fail with `MCP error -32603` outside an agent session) |
-| Equity curve | `dashboard/data/equity.samples.json` | **not connected** — one sample is not a curve |
-| Rejections by rule R1–R13 | `logs/decisions.jsonl` | live |
-| Decision log | `logs/decisions.jsonl` | live |
-| Agents & cycles | Qoder Cloud API with the server-side PAT | **not connected** — HTTP 401 from `api.qoder.com/api/v1/cloud/sessions` |
+| **QCA** (primary) | `GET https://api.qoder.com/api/v1/forward/sessions?template_id=<coordinator>` then `GET /sessions/<id>/events` | the Coordinator's final message and Guard's raw thread message, plus session metadata and credits |
+| **Slack** (second) | `conversations.history` on `C0CKNNTBD6C` | the same text as it was delivered, used when QCA is down or a session is missing |
 
-Every panel that has no live source says **NOT CONNECTED** and why; nothing is filled in with invented numbers. Add `?demo=1` to the URL to preview the layout with fixtures, each panel badged **DEMO**.
+The header shows each source's state (`QCA ok/down`, `Slack ok/down`) and which source the panels are reading (`live source qca`, `slack`, or `qca+slack` when both carried the same run). A run that appears in both is de-duplicated by its text and `cycle_id`, not double-counted.
+
+### What each panel shows
+
+| Panel | Reads | Notes |
+| --- | --- | --- |
+| Pre-flight | `PRE-FLIGHT OK` / `PRE-FLIGHT FAILED: …` | one-off 2026-11-19 09:45 ET; shows `N/A` after that day |
+| Day P&L & equity | `R9 TRIGGERED day_pnl …`, or `day P&L $…` / `equity $…` in Guard's prose | states which line it used |
+| Runs & orders | `QUIET CYCLE` / `STATUS` lines | runs, quiet cycles, buys, orders, fills, exits |
+| Cycle timeline | the schedule table mirrored in `dashboard/lib/schedules.mjs` | one 15-minute slot per expected fire: **quiet**, **buy**, **error**, **pending**, or **missed** when no message arrived 10 minutes after a fire |
+| Open positions | `ORDER` → `FILL` → `STOP` lines, closed by `EXIT` | entry is the fill price, stop and target come from the order |
+| Orders / Fills / Exits | `ORDER`, `FILL`, `EXIT` lines | an order ID means submitted, not filled; exits carry the P&L from the line |
+| Rejections by rule | `REJECT <ref> <ticker> <rule> <reason>` | counts per R1–R13, plus the last five lines |
+| Errors | `ERROR`, `NO-STOP`, `R9`, `R10`, `guard=error`, failed pre-flight | |
+| Skipped runs | expected slots with no message | what "MISSED" means |
+| Flatten & daily report | `STATUS \| run=flatten` / `run=daily_report` plus their text | |
+| **Test** tab | everything dated before 2026-11-19 22:45 SGT | dry runs and sink tests; never counted as live |
+
+The header's **STALE** badge appears when the market is open (10:00–15:45 ET, 12:45 on Nov 27) and no new run has arrived for over 20 minutes.
+
+Every poll appends what it parsed to `logs/decisions.jsonl`, de-duplicated by content key, `cycle_id`, ticket and order id — so the repo keeps the evidence even if Slack scrolls away. The format is the dashboard's own (`dk`, `slot`, `kind`, `status`, `notify[]`), separate from the `dry_run` lines already in that file.
+
+Tests for the parser, the state builder and the log writer:
+
+```bash
+cd codebase/dashboard && npm test
+```
 
 ## Unlock paper trading
 

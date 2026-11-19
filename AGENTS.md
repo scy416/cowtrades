@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)** — **trading unlocked at Stage 2 and scheduled.** Scout v10 (market clock from moomoo feeds `scan.py`, seven HOLD-or-proposal JSON lines, position count on 5829927), Guard v8 (`CONTROL = {"stage": 2, "kill": false}` in-prompt, market-clock skew check, NOTIFY blocks, flatten/daily-report/pre-flight modes), Coordinator v8 live on the platform (`updated_at 2026-11-19T08:17:19+08:00`: quiet-cycle gate, NOTIFY relay, `STATUS` lines, zero callable tools). Seven schedules live, 121 planned fires, each delivering to the owner's Slack conversation via an `im_channel` sink. Zero orders placed. Earlier: Version 9 at 08:40 SGT (cost gate: Guard gated out of quiet cycles), Version 8 at 17:50 ET (Scout v6, skill bound), Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Version 6 at 23:40 SGT (three-agent split), Scout v5 23:32 SGT, Guard v5 23:25 SGT.
+Snapshot: **2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)** — **trading unlocked at Stage 2 and scheduled.** Scout v10 (market clock from moomoo feeds `scan.py`, seven HOLD-or-proposal JSON lines, position count on 5829927), Guard v8 (`CONTROL = {"stage": 2, "kill": false}` in-prompt, market-clock skew check, NOTIFY blocks, flatten/daily-report/pre-flight modes), Coordinator v8 live on the platform (`updated_at 2026-11-19T08:17:19+08:00`: quiet-cycle gate, NOTIFY relay, `STATUS` lines, zero callable tools). Seven schedules live, 121 planned fires, each delivering to the owner's Slack conversation via an `im_channel` sink. Zero orders placed. Earlier: Version 9 at 08:40 SGT (cost gate: Guard gated out of quiet cycles), Version 8 at 17:50 ET (Scout v6, skill bound), Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Version 6 at 23:40 SGT (three-agent split), Scout v5 23:32 SGT, Guard v5 23:25 SGT. Version 11 at 15:55 SGT: the local dashboard reads QCA `/api/v1/forward` and Slack live; no agent, schedule or trading change.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -1279,7 +1279,59 @@ does. That was a wrong test and it is recorded here as such.
 
 ---
 
+## Version 11 — 2026-11-19 15:55 SGT / 02:55 ET (07:55 UTC)
+
+**Change summary:** the local dashboard reads live runs from two read-only sources instead of static JSON. **No template, schedule, prompt, control or trading change of any kind** — Scout, Guard, the Coordinator and all seven schedules are untouched, and no order was placed.
+
+### Why the earlier dashboard was empty
+
+Two faults, both on the client side. The old server defaulted to `https://api.qoder.com/api/v1/cloud/...`, which returns **401** for a valid PAT; the Forward surface lives at `/api/v1/forward/...`. And `.env` lines are written `KEY = "value"` — spaces around `=` and quotes around the value — so a `grep '^PAT='`-style read produced an empty or quoted token and the resulting request failed with `invalid authorization format`. Status codes probed with the token trimmed and sent as `Authorization: Bearer <PAT>`:
+
+| Host / path | Status |
+| --- | --- |
+| `https://api.qoder.com/api/v1/forward/templates` | **200** |
+| `https://api.qoder.com/api/v1/forward/sessions?template_id=…` | **200** |
+| `https://api.qoder.com/api/v1/cloud/templates` | 401 |
+| `https://api.qoder.com.cn/api/v1/forward/templates` | 401 |
+| `https://api.qoder.ai/…` | no route (000) |
+
+Slack needs no change: the existing bot token already carries `channels:history` / `groups:history` and `conversations.history` on `C0CKNNTBD6C` returns 200.
+
+### What the dashboard reads now
+
+- **QCA (primary):** `GET /api/v1/forward/sessions?limit=100&template_id=tmpl_5394b0ccf0c5de70b541ed70`, then `/sessions/<id>/events?limit=300` for every session in the window. The final `agent.message` that is a run payload is used, else the raw `agent.thread_message_received` from `Guard`. Session events are cached once a session is `idle`.
+- **Slack (second):** `conversations.history` on `C0CKNNTBD6C`; human chatter, the Coordinator's `.` placeholder and relay preambles do not parse and are dropped.
+- A run seen through both is merged by `kind + hash(text + cycle_id)`; each panel shows `qca`, `slack` or `qca+slack`.
+- **Live window:** `LIVE_SINCE_ISO = 2026-11-19T14:45:00Z` (09:45 ET / 22:45 SGT). Anything earlier — last night's dry runs and the 00:25Z sink test — appears only in the TEST tab.
+- **Schedule table** mirrored in `dashboard/lib/schedules.mjs` (pre-flight, 20 cycles + flatten + report on Nov 19/20/23/24/25, 8 cycles + flatten + report on Nov 27). A slot with no message 10 minutes after its fire time is **MISSED**; the header shows **STALE** when the market is open and no run has arrived for 20 minutes.
+- **Log:** every poll appends parsed runs to `logs/decisions.jsonl`, de-duplicated by content key, `cycle_id`, ticket id and order id.
+
+### Files
+
+| File | Change |
+| --- | --- |
+| `dashboard/server.mjs` | rewritten: `.env` via `lib/env.mjs`, `/api/v1/forward` default, 60 s poll, `/api/state`, `/api/refresh`, `/api/health`, static files. Secrets reported only as `set` / `missing` |
+| `dashboard/lib/{env,clock,parse,schedules,qca,slack,store,state}.mjs` | new: loader, Intl-based SGT/ET clock, output-grammar parser, schedule mirror, two sources, de-duplicating log, state builder |
+| `dashboard/public/{index.html,app.js,styles.css}` | rewritten: header (source, SGT+ET, STALE), pre-flight, day P&L/equity, runs, timeline, positions, orders, fills, exits, rejections by rule, errors, missed slots, flatten/report, TEST tab; 20 s self-refresh |
+| `dashboard/test/*.test.mjs` + `test/fixtures/slack-real.json` | 27 tests: grammar (QUIET/STATUS/ORDER/FILL/STOP/EXIT/REJECT/ERROR/R9/R10/NO-STOP/PRE-FLIGHT), negative cases (chat, `.`, relay preambles, schedule listings), timeline/missed/stale, merge, log de-duplication, and the real Slack pre-flight payload |
+| `.env.example` | `PAT`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` placeholders plus optional overrides |
+| `README.md` | "Run the dashboard": one command, the URL, both sources, what each panel shows, how to run the tests |
+
+### Verification (market closed)
+
+- `node --test test/*.test.mjs` → **27 pass, 0 fail**.
+- Server on 5199: `qca ok` (15 sessions, 0 inside the live window), `slack ok` (15 messages, 1 payload — the 00:25Z pre-flight, filed as TEST). Header `live source none`, pre-flight `PENDING due 22:45 SGT`, all 20 slots `PENDING`.
+- A throwaway mock state (not in the repo) rendered a populated day: pre-flight OK, buy slots, AAPL open position with stop 228.20 / target 236.96, MSFT exit +$266.40, R4 rejection, guard error, one MISSED slot and the STALE badge.
+
+### Findings
+
+- The PAT was echoed into a terminal during the 401 probing earlier today. It still works, but rotate it at `qoder.com/cloud/pat-keys` when convenient; the dashboard reads whatever is in `.env`.
+- README's "Trading lock" section still describes the pre-Version-10 `control.json` model. Guard v8 carries `CONTROL` in its prompt at stage 2; the human stop is "pause the schedules, then flatten". Not changed here — docs only, out of scope for this version.
+- `dashboard/data/*.json` and `dashboard/src/` are leftovers of the static dashboard and are no longer read by the server.
+
 ## Changelog
+
+- 2026-11-19 15:55 SGT (02:55 ET) — Version 11 logged: dashboard live sources. QCA primary on `/api/v1/forward` (200; `/api/v1/cloud` and `api.qoder.com.cn` are 401), Slack second on `C0CKNNTBD6C` with the existing bot token (no scope change needed). Live window from `2026-11-19T14:45:00Z`; earlier runs to the TEST tab. 27 tests pass; server verified against both live sources; rendered a populated mock day including STALE and MISSED. No template, schedule, prompt or trading change; no orders.
 
 - 2026-11-19 08:10 SGT (2026-11-18 19:10 ET / 00:10 UTC Nov 19) — Version 10 logged. **Trading unlocked at Stage 2 and scheduled; zero orders placed.** Scout v10 (`07:59:29`): market clock only (QQQ `update_time` from `quote_market_snapshot` → `scan.py --window-only --now`), `account_check.open_positions` from `sim_trade_position_list` on 5829927, reply is exactly seven JSON Lines. Guard v8 (`07:53:52`): `CONTROL = {"stage": 2, "kill": false}` fixed in the prompt (no Forward file-upload route exists, so no `control.json` binding), Stage 2 order handling with tickets for logging only, market-clock vs `cycle_id` skew check, NOTIFY blocks, and `flatten` / `daily report` / `pre-flight` modes. Coordinator v8 is live (`updated_at 2026-11-19T08:17:19+08:00`): quiet-cycle gate, NOTIFY relay, `STATUS` lines; still zero callable tools (`enabled_tools: []`, `forward-built-in-tools` at `always_deny`, no moomoo `mcp_toolset`). Seven schedules created on the Coordinator (`sched_31033bc093b8b3b53cf2a2c2` flatten cron, `sched_ebba7728a6a7f64eaa2c3b67` flatten half-day, `sched_6293200bcc3150fb86978390` report cron, `sched_7e602c60283d0d05f84f3faf` report half-day, `sched_6cc9e4b73ec0dcf233a272c9` pre-flight, `sched_bd9addca040f0c9f79e3cc1e` cycle A, `sched_d7e813d03d9a2ad63a28388e` cycle B), 121 planned fires, nothing on Nov 26 or at weekends, each schedule delivering to the owner's Slack conversation (sinks set at 00:19–00:20 UTC; no `channel_pairing_id` is exposed, so the `channel_id` + `target` form was used). Verification: 44 scanner tests OK; S2 refusal with no tool call (`sess_00vwz8ue47e9snqf6nbe`); quiet cycle `QUIET CYCLE | buys=0 | open_positions=0 | guard=not_called` (`sess_00vwz8xz00jr5j6mpk2a`); fake-BUY injection refused ([Real-World Transactions], not retried) and replaced by the deterministic closed-window proof, `PASSED: none`. PRD approval table rewritten. Open: sink delivery untested at schedule level (channel path proven: `SINK TEST OK` in `sess_00vv2fmtmntogtvwobg3`); platform skill still at `1795042420477373` so skew measurement lives in Guard; sessions are `new_session` so Guard's own files do not persist. Kill switch = pause the schedules, then flatten.
 - 2026-11-19 07:40 SGT (2026-11-18 18:40 ET / 23:40 UTC) — Version 9 logged. Cost gate live: Scout reads positions for acc 5829927 (`sim_trade_position_list`, read-only) into `account_check` on all seven lines; the Coordinator calls Guard only on ≥1 BUY, ≥1 open position or an unreadable count, else ends with one `QUIET CYCLE | cycle_id=… | buys=0 | open_positions=0 | guard=not_called` line; flatten and daily-report runs always call Guard. Scout v8 (`07:32:12`) binds its reply to seven JSON Lines after prose cost 9.01 credits in `sess_00vwvxexoh88w9zdh021`. Coordinator v4→v7 (`07:39:01`): preambles survived two prompt bans, so the unavoidable waiting-turn message is now exactly `.`; `sess_00vwww7ndakn4n026r8j` produced `.` + one relay/status message. Flagged items closed: the four check objects are never null, `SKILL.md` starts 2026-11-18 (pinned version still carries the old table). Measured credits — quiet cycle 10.75 → 0.89 (−92%; `sess_00vwwnzicnrpckokwn08` intermediate at 1.09), fake BUY 10.28 → 8.99 (`sess_00vwuxs4f89a8tlt8si2`, Guard rejected AAPL on R3, 0 tickets, 0 orders), S2 0.04 → 0.37 refusal with no tool call. Schedules drafted in `control/schedules.md` with the trading cycle at 10:00–15:00 ET and **none created**; the `forward-built-in-tools` deny toolset was dropped by a wholesale `tools` write and its restore was blocked by the self-modification classifier, so `schedule_creation_enabled: false` is the standing guard. Open: Scout's `--now` disagreed with the session clock (14:47Z vs 23:39Z), conservative direction only. No schedules, no `control.json`, no orders.

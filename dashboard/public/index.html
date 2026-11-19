@@ -1,113 +1,121 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Scout &amp; Guard — Mag 7 paper trading</title>
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
-  <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="dot"></span>
-        <h1>Scout &amp; Guard</h1>
-        <span class="muted">Mag 7 paper trading · read-only</span>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mag 7 — live trading dashboard</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="dot" id="live-dot" aria-hidden="true"></span>
+    <div>
+      <h1>Mag 7 — Scout &amp; Guard</h1>
+      <span class="sub" id="market-state">market state —</span>
+    </div>
+  </div>
+  <div class="meta">
+    <span class="pill" id="src-pill">live source —</span>
+    <span class="pill" id="qca-pill">QCA —</span>
+    <span class="pill" id="slack-pill">Slack —</span>
+    <span class="pill" id="updated-pill">last updated —</span>
+    <span class="pill stale" id="stale-pill" hidden>STALE</span>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="live" type="button">Live</button>
+  <button class="tab" data-tab="test" type="button">Test <span class="count" id="test-count">0</span></button>
+</nav>
+
+<main>
+  <section id="tab-live" class="tab-body">
+    <div class="row three">
+      <article class="card" id="card-preflight">
+        <h2>Pre-flight</h2>
+        <div class="body"></div>
+      </article>
+      <article class="card" id="card-pnl">
+        <h2>Day P&amp;L &amp; equity</h2>
+        <div class="body"></div>
+      </article>
+      <article class="card" id="card-counts">
+        <h2>Runs &amp; orders</h2>
+        <div class="body"></div>
+      </article>
+    </div>
+
+    <article class="card">
+      <h2>Cycle timeline <span class="hint">15-minute slots, today (ET)</span></h2>
+      <div class="timeline" id="timeline"></div>
+      <div class="legend">
+        <span class="chip quiet">quiet</span>
+        <span class="chip buy">buy</span>
+        <span class="chip error">error</span>
+        <span class="chip missed">missed</span>
+        <span class="chip pending">pending</span>
       </div>
-      <div class="topbar-right">
-        <span id="generated" class="muted"></span>
-        <button id="refresh" class="btn">Refresh</button>
-      </div>
-    </header>
+    </article>
 
-    <div id="banner" class="banner">loading…</div>
+    <div class="row two">
+      <article class="card">
+        <h2>Open positions <span class="hint">stop and target from the run that opened them</span></h2>
+        <div class="table-wrap" id="positions"></div>
+      </article>
+      <article class="card">
+        <h2>Rejections by rule</h2>
+        <div class="rules" id="rejections"></div>
+      </article>
+    </div>
 
-    <main class="grid">
-      <section class="card span-2">
-        <div class="card-head">
-          <h2>Account</h2>
-          <span id="account-badge" class="badge"></span>
-        </div>
-        <div id="account" class="stats"></div>
-        <p id="account-note" class="note"></p>
-      </section>
+    <article class="card">
+      <h2>Orders <span class="hint">submitted is not filled</span></h2>
+      <div class="table-wrap" id="orders"></div>
+    </article>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Today</h2>
-          <span id="today-badge" class="badge"></span>
-        </div>
-        <div id="today" class="stats"></div>
-      </section>
+    <article class="card">
+      <h2>Fills</h2>
+      <div class="table-wrap" id="fills"></div>
+    </article>
 
-      <section class="card span-2">
-        <div class="card-head">
-          <h2>Equity curve</h2>
-        </div>
-        <div id="curve"></div>
-      </section>
+    <article class="card">
+      <h2>Exits &amp; P&amp;L</h2>
+      <div class="table-wrap" id="exits"></div>
+    </article>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Rejections by rule</h2>
-        </div>
-        <div id="rules" class="rules"></div>
-      </section>
+    <div class="row two">
+      <article class="card">
+        <h2>Errors</h2>
+        <div class="list" id="errors"></div>
+      </article>
+      <article class="card">
+        <h2>Skipped runs <span class="hint">expected fire time with no message</span></h2>
+        <div class="list" id="missed"></div>
+      </article>
+    </div>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Positions</h2>
-          <span id="positions-badge" class="badge"></span>
-        </div>
-        <div id="positions"></div>
-      </section>
+    <article class="card">
+      <h2>Flatten &amp; daily report</h2>
+      <div class="list" id="extra"></div>
+    </article>
+  </section>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Open orders</h2>
-          <span id="orders-badge" class="badge"></span>
-        </div>
-        <div id="orders"></div>
-      </section>
+  <section id="tab-test" class="tab-body" hidden>
+    <p class="note">Everything in this tab is dated before the live window opened (2026-11-19 22:45 SGT). It is here for reference only and is never counted in the live panels above.</p>
+    <article class="card">
+      <h2>Test &amp; dry-run messages</h2>
+      <div class="list" id="test-runs"></div>
+    </article>
+  </section>
+</main>
 
-      <section class="card span-2">
-        <div class="card-head">
-          <h2>Agents &amp; cycles</h2>
-          <span id="qca-badge" class="badge"></span>
-        </div>
-        <div id="agents"></div>
-      </section>
+<footer>
+  <span id="foot-log">log —</span>
+  <span id="foot-poll">poll —</span>
+</footer>
 
-      <section class="card span-3">
-        <div class="card-head">
-          <h2>Decision log</h2>
-          <span id="log-badge" class="badge"></span>
-        </div>
-        <div class="table-wrap">
-          <table id="log">
-            <thead>
-              <tr>
-                <th>Time (UTC)</th>
-                <th>Agent</th>
-                <th>Ticker</th>
-                <th>Action</th>
-                <th>Rule</th>
-                <th>Ticket</th>
-                <th>Reason</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-
-    <footer class="foot">
-      <span class="muted"
-        >Sources: logs/decisions.jsonl · dashboard/data/*.json · Qoder Cloud API (server-side PAT). No
-        order capability anywhere in this dashboard.</span
-      >
-    </footer>
-
-    <script src="/app.js"></script>
-  </body>
+<script src="/app.js"></script>
+</body>
 </html>
