@@ -1,11 +1,13 @@
 // Parses the text a run posts to Slack / returns from the Coordinator.
 //
 // The grammar is the one the Coordinator and Guard prompts define:
-//   QUIET CYCLE | cycle_id=<id> | buys=<n> | open_positions=<n> | guard=<...>
-//   STATUS | cycle_id=<id> | buys=<n> | open_positions=<n> | guard=<...>
+//   QUIET CYCLE | cycle_id=<id> | entries=<n> | open_positions=<n> | guard=<...>
+//   STATUS | cycle_id=<id> | entries=<n> | open_positions=<n> | guard=<...>
 //   STATUS | run=flatten|daily_report|preflight | guard=<...>
 //   ORDER|FILL|STOP|EXIT|REJECT|ERROR|R9 TRIGGERED|R10 TRIGGERED|NO-STOP ...
 //   PRE-FLIGHT OK | PRE-FLIGHT FAILED: <reason>
+// Coordinator v9 counts every non-HOLD proposal and writes entries=; messages before
+// it wrote buys= for the same slot, so both labels parse into the same field.
 // Anything else in the message is ignored.
 
 const TICKER = "[A-Z][A-Z.]{0,6}";
@@ -29,8 +31,8 @@ function cleanLine(line) {
 }
 
 const RE = {
-  quiet: /^QUIET CYCLE\s*\|\s*cycle_id=(\S+)\s*\|\s*buys=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
-  statusCycle: /^STATUS\s*\|\s*cycle_id=(\S+)\s*\|\s*buys=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
+  quiet: /^QUIET CYCLE\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
+  statusCycle: /^STATUS\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
   statusRun: /^STATUS\s*\|\s*run=([a-z_ -]+)\s*\|\s*guard=(\S+)/i,
   preflightOk: /^PRE-FLIGHT OK\b/i,
   preflightFail: /^PRE-FLIGHT FAILED\b\s*:?\s*(.*)$/i,

@@ -37,6 +37,16 @@ test("status cycle line", () => {
   assert.equal(p.status.guard, "called");
 });
 
+test("entries= label from Coordinator v9", () => {
+  const quiet = parseRun("QUIET CYCLE | cycle_id=2026-11-20T15:00:12Z | entries=0 | open_positions=0 | guard=not_called");
+  assert.equal(quiet.status.type, "quiet");
+  assert.equal(quiet.status.buys, 0);
+  const called = parseRun("STATUS | cycle_id=2026-11-20T15:15:04Z | entries=1 | open_positions=0 | guard=called");
+  assert.equal(called.status.type, "cycle");
+  assert.equal(called.status.buys, 1);
+  assert.equal(called.status.open_positions, 0);
+});
+
 test("status run lines", () => {
   const report = parseRun(STATUS_RUN);
   assert.equal(report.status.type, "run");

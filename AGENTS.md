@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-19 12:38 ET / 2026-11-20 01:38 SGT (17:38 UTC)** — **Stage 2, schedules live, no orders yet.** Scout v11 (short mirror, `side: BUY|SHORT|HOLD`, one permitted epoch→ISO conversion), Guard v9 (software stops with the 1R trail, mirrored R5–R13 for shorts), Coordinator **v8** — its gate counts only `side == "BUY"`, so a SHORT-only cycle is quiet and never reaches Guard; that edit awaits the owner naming it. The 19 November zero-trade session was a clock-parsing bug in `scan.py` (numeric `--now` string rejected as a timestamp), now fixed and tested at 57 cases. Earlier: Version 12 at 16:05 SGT (`.env.example` deleted, secret rules), Version 11 at 15:55 SGT (dashboard reads QCA `/api/v1/forward` and Slack live), Version 10 at 08:10 SGT Nov 19 (trading unlocked, seven schedules, 121 planned fires, Slack `im_channel` sinks).
+Snapshot: **2026-11-20 02:00 SGT / 2026-11-19 13:00 ET (18:00 UTC)** — **Stage 2, schedules live, no orders yet.** Scout v11 (short mirror, `side: BUY|SHORT|HOLD`, one permitted epoch→ISO conversion), Guard v9 (software stops with the 1R trail, mirrored R5–R13 for shorts), Coordinator **v9** — the gate counts every line whose `side` is *not* `"HOLD"`, so a SHORT, and Phase B's CALL and PUT actions, reach Guard without another gate edit; status lines now read `entries=`. The 19 November zero-trade session was a clock-parsing bug in `scan.py` (numeric `--now` string rejected as a timestamp), now fixed and tested at 57 cases. Phase A is closed: the summary reached Slack through the Slack-bound Coordinator session, not a script. Phase B (long options) is next. Earlier: Version 12 at 16:05 SGT (`.env.example` deleted, secret rules), Version 11 at 15:55 SGT (dashboard reads QCA `/api/v1/forward` and Slack live), Version 10 at 08:10 SGT Nov 19 (trading unlocked, seven schedules, 121 planned fires, Slack `im_channel` sinks).
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -1503,14 +1503,130 @@ Guard's software-stop path was not exercised, because there was no position to p
 
 ### Still to do for Phase A
 
-1. Owner names the Coordinator template edit, so a SHORT reaches Guard.
-2. Slack summary: blocked. A throwaway script that reads `SLACK_BOT_TOKEN` from `.env` and calls
-   `chat.postMessage` was refused by the auto-mode classifier ("Stage 2 classifier error") and not
-   retried; the dashboard has no send capability and the Slack-bound session would run a Coordinator
-   cycle instead of relaying text. The Phase A summary is in this conversation; posting it needs an
-   approved route.
+Both items below were closed by Version 14.
+
+1. ~~Owner names the Coordinator template edit, so a SHORT reaches Guard.~~ — named and applied as
+   the generalized gate (Version 14).
+2. ~~Slack summary: blocked.~~ — posted through the Slack-bound Coordinator session (Version 14).
+
+---
+
+## Version 14 — 2026-11-20 02:00 SGT / 2026-11-19 13:00 ET (18:00 UTC)
+
+**Change summary:** Phase A's two blockers closed. **Coordinator v9 is live** with a gate that counts
+every proposal line whose `side` is *not* `"HOLD"` — no list of action names, so Phase B's CALL and PUT
+actions need no second gate edit. The dashboard parser accepts the new `entries=` key without breaking
+the `buys=` lines already in Slack history and `logs/decisions.jsonl`. The Phase A summary was posted to
+Slack through the approved route: a `user.message` injected into the Slack-bound Coordinator session
+`sess_00vv2fmtmntogtvwobg3`, which relayed it verbatim. **No Scout or Guard change, no schedule change,
+no order.**
+
+### Pre-change state (recorded before the write)
+
+| Template | Live version | Prompt MD5 (pre-change) | HEAD blob |
+| --- | --- | --- | --- |
+| Coordinator `tmpl_5394b0ccf0c5de70b541ed70` | v8, `updated_at 2026-11-19T08:17:19+08:00` | `5cec69f7880238045fa2948151325fea` | `115c4c23e189cda7baf01a9a3462ef4dab78cf79` |
+| Scout `tmpl_c772eb2527667a9b38011288` | v11, `updated_at 2026-11-20T01:35:23+08:00` | `c72932f4daaa829f150e11fb0103c0ec` | `48eed1ad1d669778fe2b124f1bcef16258d6fccd` |
+| Guard `tmpl_08f3a72ad0dc301b9a8760b7` | v9, `updated_at 2026-11-20T01:33:21+08:00` | `78daeaa4bfd1423c333edc29972b24b9` | `8f975b483e83f7092e6d3783a92971a2fdbcc0f0` |
+
+### The gate — one rule, no action names
+
+Coordinator v8 counted `buys` as lines whose `side` is exactly `"BUY"`. A SHORT was an entry that
+scored zero, so a SHORT-only cycle was reported `QUIET CYCLE | buys=0 | … | guard=not_called` and never
+reached Guard — the short mirror was inert. Enumerating `"BUY"` or `"SHORT"` would have reproduced the
+same bug in Phase B, so the gate now tests *not HOLD*:
+
+```text
+1. `entries` = the number of lines whose `"side"` is anything other than `"HOLD"`. The test is "not
+   HOLD", never a list of names: `"BUY"`, `"SHORT"`, a call or put action added later, and any token
+   you do not recognise all count as an entry. A line whose `side` is missing, null or unreadable also
+   counts as an entry. Never enumerate the actions you expect — this step must not need editing when a
+   new action is introduced.
+```
+
+Steps 2–5 are unchanged: read `open_positions` from any one line's `account_check`; a missing,
+non-`ok` or non-numeric count means unknown, and unknown calls Guard; otherwise it is a quiet cycle and
+Guard is not called. The failure direction is one-sided in the safe way — the only new outcome is a
+cycle that reaches Guard that previously would not have.
+
+### Coordinator v9 — what changed
+
+| Area | v8 | v9 |
+| --- | --- | --- |
+| Title | `(v8)` | `(v9)` |
+| Gate step 1 | lines whose `side` is `"BUY"` | lines whose `side` is **not** `"HOLD"`, with the do-not-enumerate rule |
+| Status lines | `buys=<n>` | `entries=<n>` (quiet, cycle and failure lines) |
+| Quiet-cycle boundary | silent on the definition | defines quiet as every line `"side": "HOLD"`, no open position, Guard not called; silence is the correct outcome |
+| Everything else | — | unchanged: zero callable tools, children Scout + Guard, Vault + moomoo declaration as credential plumbing only, `files: {}`, model `qfmodel`/medium/200k, `environment_variables: {}` |
+
+`entries=` rather than `buys=` because "buys" is wrong for a CALL or PUT action. The dashboard parser
+accepts both, so the historical lines still parse (see below).
+
+### Post-change re-read
+
+`created_at` / `updated_at` **`2026-11-20T01:56:46+08:00`**, `status: active`. Only `system` differed:
+
+| Field | Re-read value |
+| --- | --- |
+| `tools` | `agent_toolset_20260401`, `enabled_tools: []`; Bash, Edit, Glob, Grep, Read, Write, WebFetch, WebSearch, ImageGen, ImageSearch, DeliverArtifacts all disallowed — zero callable tools |
+| `vaults` | `vault_00vuyztkv9hj44n7lmf7` enabled (Session Vault for the child threads) |
+| `mcp_servers` | `moomoo` → `https://mcp.moomoo.com/mcp`, declaration only, no `mcp_toolset` |
+| `multiagent` | coordinator with children Scout `tmpl_c772eb2527667a9b38011288` and Guard `tmpl_08f3a72ad0dc301b9a8760b7` — unchanged |
+| `files` / env vars / model | `{}` / `{}` / `qfmodel` medium 200k — unchanged |
+
+The push sent the identical `agent_toolset_20260401` and the unchanged `multiagent` object alongside
+`system`, because `tools[]` is replaced wholesale on update and an omission would have dropped the
+children (the Version 9 failure mode).
+
+### Dashboard parser — `dashboard/lib/parse.mjs`
+
+Both status regexes take either key and store it in the same field:
+
+```js
+quiet:       /^QUIET CYCLE\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\| …/i,
+statusCycle: /^STATUS\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\| …/i,
+```
+
+`status.buys` keeps its name because `state.mjs` uses it to mark a slot active. A new test
+(`dashboard/test/parse.test.mjs` → "entries= label from Coordinator v9") covers both the quiet and the
+Guard-called line; `node --test dashboard/test/*.test.mjs` → **28 pass, 0 fail**.
+
+### Slack — the approved route, and the Phase A summary
+
+The route is a `user.message` event into the Slack-bound Coordinator session, not a script:
+
+| Step | Call | Result |
+| --- | --- | --- |
+| 1 | `send_forward_session_events` on `sess_00vv2fmtmntogtvwobg3`, `type: "user.message"`, `content: [{type: "text", text: <summary + "relay verbatim">}]`, `idempotency_key: "phase-a-summary-slack-2026-11-20"` | 200, event `evt_00vzmv5q2r8xsjf7wmmq` (17:57:20Z) |
+| 2 | `list_forward_session_events` | Coordinator reply `evt_00vzmvc3jd69t62yllqx` (17:57:33Z) is the summary text itself — no preamble, no status line |
+| 3 | session | `session.status_idle` (`end_turn`) |
+
+No token was read by anything: the credentials stay in the platform's bound session and `.env`.
+`mcp__builtin__send_message_to_chat_session` is the wrong tool here — it answers
+`CHAT_SESSION_NOT_FOUND` for a Forward session id.
+
+The summary posted covered: the clock root cause (numeric-string `--now` → exit 2 from 12:00 ET, proven
+by `cycle_id 1795108532128` in the 17:15Z relay), the both-directions scanner, Scout v11's schema, Guard
+v9's software-stop ladder with the between-cycles gap stated plainly, the v9 gate, the evidence (the
+12:45 ET cycle `sess_00vzlrjqd0hz45oplsc3`, 57 scanner tests, 28 dashboard tests, zero orders), and the
+Phase B plan including the daily pre-flight.
+
+### Dashboard health after the post
+
+`/api/state` → `sources.qca.connected true`, `sources.slack.connected true` (14 runs),
+`live: "slack"`, `now_sgt` 17:58 / `now_et` 12:58; `/api/health` → both secrets reported `set`.
+
+### What this unblocks
+
+A SHORT-only cycle now reaches Guard. Phase B's CALL and PUT actions reach Guard on the same rule with
+no further Coordinator edit, which is what "make sure the Coordinator gate passes the new option
+actions before it goes live" asked for.
+
+No Scout or Guard change, no schedule change, no `control.json`, and **no orders** in this version.
 
 ## Changelog
+
+- 2026-11-20 02:00 SGT (2026-11-19 13:00 ET / 18:00 UTC) — Version 14 logged. **Coordinator v9 live** (`updated_at 2026-11-20T01:56:46+08:00`, only `system` changed by the re-read): the gate counts every line whose `side` is anything other than `"HOLD"` — `"BUY"`, `"SHORT"`, a call or put action added later, an unknown token, a missing side all count — instead of matching `side == "BUY"`; status lines read `entries=` (was `buys=`) and the quiet-cycle boundary now defines quiet explicitly. That closes the Phase A defect where a SHORT-only cycle was reported quiet and never reached Guard, and it means Phase B's CALL and PUT actions need no second gate edit. Dashboard parser accepts both keys (`(?:buys|entries)=`), `status.buys` keeps its name for `state.mjs`, new test → **28 pass, 0 fail**. **Phase A summary posted to Slack** through the approved route: `send_forward_session_events` `user.message` into `sess_00vv2fmtmntogtvwobg3` (`evt_00vzmv5q2r8xsjf7wmmq`, 17:57:20Z) → Coordinator relayed it verbatim (`evt_00vzmvc3jd69t62yllqx`, 17:57:33Z) → idle; no script read `SLACK_BOT_TOKEN`. No Scout or Guard change, no schedule change, **no orders**.
 
 - 2026-11-19 12:38 ET (01:38 SGT Nov 20) — Version 13 logged (Phase A). **Root cause of the zero-trade session:** `scan.py` received the market clock as a numeric *string* from `--now` and only routed JSON numbers through the epoch path, so every cycle from 12:00 ET exited 2; the live relay at 17:15Z carried `cycle_id 1795108532128` as the proof. Fixed with `_from_epoch` + numeric-string-first parsing; `breakdown_close`/`short_verdict`/`_seal` add the mirror direction while `pass` stays the long answer for R13. Tests 42 → **57 OK** (7 short-side, 6 clock-format including the exact live value). **Scout v11 live** (`01:35:23`) with the direction block, `side: BUY|SHORT|HOLD`, short prices and the single permitted epoch→ISO conversion; **Guard v9 live** (`01:33:21`) with the mirrored R5–R13 wording and the `max(ORL, entry×0.985)` / `min(ORH, entry×1.015)` software-stop ladder recomputed every cycle. PRD and `SKILL.md` (v2.1.0) updated. **Coordinator still v8**: its gate counts only `side == "BUY"`, so a SHORT-only cycle is reported quiet and never reaches Guard; the v9 draft was refused as self-modification and not retried — needs the owner to name it. `CHANGELOG.md`: see `codebase/CHANGELOG.md`. Stage 2, no schedule change, **no orders**.
 
