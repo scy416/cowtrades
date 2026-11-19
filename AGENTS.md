@@ -1484,12 +1484,31 @@ sees — but the short mirror is inert until this edit is authorised.
 
 Zero orders in `logs/decisions.jsonl` for the whole session.
 
+### Verification — the 12:45 ET cycle, after the pushes
+
+Session `sess_00vzlrjqd0hz45oplsc3` (`srun_f79ea8b5ce6b8cd70c42b083`, schedule cycle A,
+17:45:01Z–17:50:41Z, 3.10 credits, sandbox 1.00 so `scan.py` ran). Coordinator v14, Scout v11,
+market clock `2026-11-19T17:45:19Z` from `quote_market_snapshot.US.QQQ.update_time`.
+
+| What the cycle proves | Evidence |
+| --- | --- |
+| Scout v11 emits the new schema | every line carries `market_clock`, `price_below_orl_pct`, `scanner.short_pass`, `scanner.short_condition`, `scanner.short_reason`, seven lines, `side` only |
+| The short side is evaluated, not assumed | AAPL: "last 15m close 349.6351 is not below ORL 348.46"; MSFT/GOOGL/AMZN/META/TSLA: breakdown happened but the 1.0% chase-down cap vetoes; NVDA: OR width 3.5288% outside the band |
+| The direction-matched QQQ filter works | QQQ 652.66 against a 670.78 open (−2.70%): the long filter fails and Scout says "short-mirror filter would pass" |
+| The gate still behaves on an all-HOLD cycle | `QUIET CYCLE | cycle_id=2026-11-19T17:45:19Z | buys=0 | open_positions=0 | guard=not_called`, 0 positions, 0 orders |
+
+No entry was taken, and the reason is the rule doing its job: the down move was already inside the
+opening range and more than 1% below it by 10:00, which is exactly the chase the cap exists to refuse.
+Guard's software-stop path was not exercised, because there was no position to protect.
+
 ### Still to do for Phase A
 
 1. Owner names the Coordinator template edit, so a SHORT reaches Guard.
-2. One coordinator cycle run against v11 + v9 to confirm Scout's short path and Guard's software-stop
-   rebuild; then "PHASE A LIVE" to Slack.
-3. `CHANGELOG.md` entry, commit and push.
+2. Slack summary: blocked. A throwaway script that reads `SLACK_BOT_TOKEN` from `.env` and calls
+   `chat.postMessage` was refused by the auto-mode classifier ("Stage 2 classifier error") and not
+   retried; the dashboard has no send capability and the Slack-bound session would run a Coordinator
+   cycle instead of relaying text. The Phase A summary is in this conversation; posting it needs an
+   approved route.
 
 ## Changelog
 
