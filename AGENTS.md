@@ -4,6 +4,13 @@ Snapshot: **2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)** — 
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
+## House rules — every session
+
+- **Secrets never leave `.env`.** Never print, echo, log, display or copy a secret — not the PAT, not the Slack tokens, not any other `.env` value — in the terminal, command output, files, commits, diffs or replies. Do not read `.env` back to check it and do not summarise it. To test auth, report only the HTTP status code (`200`, `401`, …). A status probe that prints a token is a failure even if the probe succeeded.
+- **Do not create or restore env example files.** There is no `.env.example` in this repo and none may be added. The required variable names are documented in `README.md` → Setup, with a one-line description each and no values.
+- **Do not rewrite the owner's `.env`.** It is written `KEY=value` by hand. Loaders must tolerate surrounding spaces and quotes, but the file itself is the owner's to edit.
+- Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
+
 ---
 
 ## Scout — system prompt (draft v1)
@@ -1329,7 +1336,22 @@ Slack needs no change: the existing bot token already carries `channels:history`
 - README's "Trading lock" section still describes the pre-Version-10 `control.json` model. Guard v8 carries `CONTROL` in its prompt at stage 2; the human stop is "pause the schedules, then flatten". Not changed here — docs only, out of scope for this version.
 - `dashboard/data/*.json` and `dashboard/src/` are leftovers of the static dashboard and are no longer read by the server.
 
+## Version 12 — 2026-11-19 16:05 SGT / 03:05 ET (08:05 UTC)
+
+**Change summary:** policy and housekeeping only. `.env.example` is deleted from the repo and must not be recreated; the README's Setup section lists the required variable names instead, with no values. The owner rewrote `.env` by hand as plain `KEY=value` (no spaces, no quotes), rotated the PAT and revoked the old one, and confirmed `SLACK_BOT_TOKEN` is set. The tolerant `.env` loader stays exactly as it is — it reads the owner's file, it never writes to it. **No template, schedule, prompt, control or trading change; no orders.**
+
+| Change | Detail |
+| --- | --- |
+| `.env.example` | deleted (`git rm`); do not restore it in any future task |
+| `README.md` → Setup | lists `PAT`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` with a one-line description each, no values; states that no example file ships |
+| `AGENTS.md` | new "House rules — every session" block: secrets never leave `.env`; auth probes report status codes only; no env example files; the owner's `.env` is not rewritten |
+| Dashboard | restarted on 5173 with the new PAT; `/api/state` → `qca.connected true`, `slack.connected true`; `/api/health` → both secrets `set`. No value was read or printed |
+
+The Version 11 file table below still lists `.env.example` as added; that file no longer exists and this entry supersedes it.
+
 ## Changelog
+
+- 2026-11-19 16:05 SGT (03:05 ET) — Version 12 logged. `.env.example` deleted from the repo and not to be recreated; Setup in `README.md` documents `PAT`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` by name only. House rules recorded in `AGENTS.md`: never print, echo or log a secret (status codes only when testing auth), no env example files, the owner's `.env` is never rewritten. Owner fixed `.env` (`KEY=value`), rotated the PAT and revoked the old one, `SLACK_BOT_TOKEN` set. Dashboard restarted on 5173: QCA ok, Slack ok, both reported only as `set`/`connected`. No template, schedule, prompt or trading change; no orders.
 
 - 2026-11-19 15:55 SGT (02:55 ET) — Version 11 logged: dashboard live sources. QCA primary on `/api/v1/forward` (200; `/api/v1/cloud` and `api.qoder.com.cn` are 401), Slack second on `C0CKNNTBD6C` with the existing bot token (no scope change needed). Live window from `2026-11-19T14:45:00Z`; earlier runs to the TEST tab. 27 tests pass; server verified against both live sources; rendered a populated mock day including STALE and MISSED. No template, schedule, prompt or trading change; no orders.
 

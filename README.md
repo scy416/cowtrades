@@ -62,12 +62,15 @@ CHANGELOG.md
 
 Requirements: Node.js 22+ (uses the built-in `fetch`), a Qoder account, and access to the moomoo Vault used by the templates.
 
-```bash
-cd codebase
-cp .env.example .env      # then put your PAT in it: PAT=<your token>
-```
+Create `codebase/.env` by hand and put these three variables in it, one per line as `KEY=value`:
 
-`.env` is git-ignored and has never been committed. The dashboard reads the PAT **server-side only**; it is never sent to the browser and never logged.
+| Variable | What it is for |
+| --- | --- |
+| `PAT` | Qoder Cloud Agents personal access token, used server-side for read-only `GET`s on `/api/v1/forward` |
+| `SLACK_BOT_TOKEN` | Slack bot token (`xoxb-…`) for read-only `conversations.history` on the run channel |
+| `SLACK_CHANNEL_ID` | the Slack conversation the runs post to (defaults to `C0CKNNTBD6C`) |
+
+No example file is shipped and no value belongs in this repo. `.env` is git-ignored and has never been committed. The dashboard reads the PAT and the Slack token **server-side only**; neither is sent to the browser, printed, logged or written to disk by the process, and the health and state endpoints report a secret only as `set` or `missing`.
 
 ## Run the dashboard
 
