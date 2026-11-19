@@ -47,6 +47,7 @@ def ticker_block(or_high=232.40, or_low=230.05, breakout_close=233.20,
 def payload():
     data = {
         "now_utc": NOW,
+        "market_clock_source": "quote_market_state.US",
         "entries_today": {},
         "tickers": {
             scan.FILTER: {
@@ -58,6 +59,17 @@ def payload():
     for symbol in scan.MAG7:
         data["tickers"][symbol] = ticker_block()
     return data
+
+
+def run_full(data):
+    tmp = tempfile.mkdtemp(prefix="mag7scan-")
+    try:
+        path = os.path.join(tmp, "input.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        return scan.run(path)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def run_scan(data):
@@ -283,6 +295,98 @@ class DataIntegrity(BaseCase):
 
     def test_epoch_seconds(self):
         self.assertEqual(scan.parse_ts(1795015576, "t").strftime("%H:%M:%S"), "15:26:16")
+
+
+class MarketClock(BaseCase):
+    """The clock is the market's. The sandbox clock is measured, never obeyed."""
+
+    def test_in_window_clock_is_used(self):
+        scan_out = run_full(payload())
+        self.assertTrue(scan_out["window_open"])
+        self.assertEqual(scan_out["market_clock_utc"], NOW)
+        self.assertEqual(scan_out["market_clock_et"], "2026-11-19 10:20:00")
+        self.assertEqual(scan_out["market_clock_sgt"], "2026-11-19 23:20:00")
+        self.assertEqual(scan_out["market_clock_source"], "quote_market_state.US")
+        self.assertIsNone(scan_out["system_clock_utc"])
+        self.assertIsNone(scan_out["skew_minutes"])
+        self.assertFalse(scan_out["skew_flag"])
+
+    def test_out_of_window_clock_is_used(self):
+        data = payload()
+        data["now_utc"] = "2026-11-19T21:30:00Z"  # 16:30 ET by the market's own clock
+        row = {r["ticker"]: r for r in run_full(data)["results"]}["AAPL"]
+        self.assertEqual(row["failed_condition"], 1)
+        self.assertIn("after entry window", row["reason"])
+
+    def test_missing_market_clock_refuses_to_scan(self):
+        data = payload()
+        del data["now_utc"]
+        with self.assertRaises(scan.ScanError) as caught:
+            run_scan(data)
+        self.assertIn("now_utc", str(caught.exception))
+
+    def test_missing_clock_source_refuses_to_scan(self):
+        data = payload()
+        del data["market_clock_source"]
+        with self.assertRaises(scan.ScanError) as caught:
+            run_scan(data)
+        self.assertIn("market_clock_source", str(caught.exception))
+
+    def test_blank_clock_source_refuses_to_scan(self):
+        data = payload()
+        data["market_clock_source"] = "   "
+        with self.assertRaises(scan.ScanError):
+            run_scan(data)
+
+    def test_skewed_system_clock_does_not_change_the_verdict(self):
+        data = payload()
+        data["system_clock"] = "2026-11-19T15:23:00Z"  # 3 minutes ahead of the market
+        scan_out = run_full(data)
+        self.assertTrue(scan_out["window_open"])
+        self.assertTrue(scan_out["skew_flag"])
+        self.assertAlmostEqual(scan_out["skew_minutes"], -3.0, places=1)
+        self.assertTrue({r["ticker"]: r for r in scan_out["results"]}["AAPL"]["pass"])
+
+    def test_small_skew_does_not_flag(self):
+        data = payload()
+        data["system_clock"] = "2026-11-19T15:21:30Z"  # 1.5 minutes ahead
+        scan_out = run_full(data)
+        self.assertFalse(scan_out["skew_flag"])
+        self.assertAlmostEqual(scan_out["skew_minutes"], -1.5, places=1)
+
+    def test_skew_beyond_fifteen_minutes_refuses_to_scan(self):
+        data = payload()
+        data["system_clock"] = "2026-11-19T15:40:00Z"
+        with self.assertRaises(scan.ScanError) as caught:
+            run_scan(data)
+        self.assertIn("one clock is wrong", str(caught.exception))
+
+    def test_clock_source_printed_on_window_gate(self):
+        out = subprocess.run(
+            [sys.executable, SCAN_PATH, "--window-only", "--now", NOW,
+             "--now-source", "quote_market_state.US", "--system-clock", "2026-11-19T15:23:00Z"],
+            capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("OPEN"))
+        self.assertIn("quote_market_state.US", out.stdout)
+        self.assertIn("SKEW FLAG", out.stdout)
+
+
+    def test_process_clock_flag_measures_skew_without_a_second_command(self):
+        out = subprocess.run(
+            [sys.executable, SCAN_PATH, "--window-only", "--now", "2030-01-01T00:00:00Z",
+             "--now-source", "quote_market_state.US", "--system-clock-now"],
+            capture_output=True, text=True)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("one clock is wrong", out.stderr)
+
+    def test_both_clock_sources_refuse_to_scan(self):
+        out = subprocess.run(
+            [sys.executable, SCAN_PATH, "--window-only", "--now", NOW,
+             "--system-clock", NOW, "--system-clock-now"],
+            capture_output=True, text=True)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("mutually exclusive", out.stderr)
 
 
 class CommandLine(BaseCase):

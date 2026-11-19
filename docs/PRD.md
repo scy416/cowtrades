@@ -132,13 +132,20 @@ Guard must confirm both the acc_id and the account name match exactly before eve
 
 **Who approves (earn autonomy in stages):**
 
-| Stage | Who approves | Move on when |
+| Stage | Who approves | Status on 2026-11-19 |
 | --- | --- | --- |
-| 1. Human review | You approve every order ticket in Slack. No reply within 5 minutes means no order | All acceptance tests pass and 1 full session has run with 0 rule breaches |
-| 2. Bounded automation | Guard approves on its own. You are pinged only on exceptions (R9, R10, a rejected order, an error) | 2 more clean sessions |
-| 3. Proven autonomy | Guard runs inside these limits. Any limit change goes back to Stage 1 | — |
+| 1. Human review | You approve every order ticket in Slack. No reply within 5 minutes means no order | **Skipped by the owner's decision.** The owner authorised Stage 2 for this competition, covering only acc_id 5829927 |
+| 2. Bounded automation | Guard approves on its own, inside R1–R12, and places the order in the same cycle. You are pinged only on exceptions (R9, R10, a rejected order, an error) | **Active.** Trading starts 2026-11-19 10:00 ET / 23:00 SGT |
+| 3. Proven autonomy | Guard runs inside these limits. Any limit change goes back to Stage 1 | Not used |
 
-Stage 1 overlaps 22:30–05:00 SGT, so expect to be awake for at least the first part of tonight's session.
+Stage 1 is skipped, so what replaces the approval gate:
+
+- **R1–R12 are unchanged.** Stage 2 removes the human reply, not a single limit.
+- **R12 in-prompt control.** Guard's control state is `{"stage": 2, "kill": false}` in a fixed block in its own system prompt. A malformed or missing block counts as `kill: true`, and Guard refuses any request to edit it.
+- **Ticket IDs survive as logging only.** `T-YYYYMMDD-TICKER-NN` is recorded for the audit trail; nothing waits on it and nothing approves anything.
+- **Notifications.** Every order, fill, stop, exit with P&L, rejection, error and R9/R10 trigger is returned in a `NOTIFY` block for the coordinator to relay. A quiet cycle posts nothing.
+- **Stop mechanism.** The human halts by pausing the schedules and running a flatten — there is no in-band approval to withhold.
+- **Broker-side stops.** A fill without a live broker stop is sold at market in the same cycle. A position is never left unstoppered.
 
 ## Round 3: failure handling
 

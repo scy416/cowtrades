@@ -45,14 +45,24 @@ Trade only AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA. QQQ is a filter input and 
 
 SGT = ET + 13h. No pre-market or after-hours evaluation. November 2026 is EST: UTC − 5.
 
-## Step 1 — window check before any data
+## Step 1 — market clock, then the window check, before any data
+
+`--now` is always the **market clock**, never the sandbox clock. Get it first, from moomoo:
+
+1. `quote_market_state` for `{"market": "US"}` — use its server time when it carries one.
+2. If it does not, use the newest quote's `data_time` / `update_time` from the snapshot, QQQ first.
 
 ```bash
-python3 scripts/scan.py --window-only --now <ISO-8601 UTC>
+python3 scripts/scan.py --window-only --now <market clock> \
+  --now-source "quote_market_state.US.<field>" --system-clock <sandbox clock, ISO-8601 UTC>
 ```
 
-Prints `OPEN …` or `CLOSED …` plus the ET and SGT clock. Outside the window, emit HOLD for all
-seven tickers and stop: no quotes are fetched. `--now` also accepts epoch milliseconds.
+Prints `OPEN …` or `CLOSED …`, then the market clock in UTC/ET/SGT with its source and the skew
+against the sandbox clock. Outside the window, emit HOLD for all seven tickers and stop: no quotes
+are fetched. `--now` also accepts epoch milliseconds.
+
+If the market clock cannot be obtained at all, run nothing: emit HOLD for all seven tickers with
+the reason `market clock unavailable`. Never fall back to the sandbox clock.
 
 ## Step 2 — collect data
 
@@ -107,6 +117,8 @@ One object. Any other shape, a missing key or a naive timestamp is a hard error 
 ```json
 {
   "now_utc": "2026-11-19T15:20:00Z",
+  "market_clock_source": "quote_market_state.US.server_time",
+  "system_clock": "2026-11-19T15:20:04Z",
   "entries_today": {"AAPL": 0},
   "tickers": {
     "QQQ": {
@@ -127,7 +139,9 @@ One object. Any other shape, a missing key or a naive timestamp is a hard error 
 
 | Field | Rule |
 | --- | --- |
-| `now_utc` | Required. ISO-8601 with `Z` or an offset, or epoch ms/s. Drives condition 1 and the freshness test. |
+| `now_utc` | Required. The **market clock**: ISO-8601 with `Z` or an offset, or epoch ms/s. Copy it from `quote_market_state` or the newest QQQ quote; never from the sandbox. Drives condition 1 and the freshness test. |
+| `market_clock_source` | Required, non-empty. The tool and field `now_utc` came from, e.g. `quote_market_state.US.server_time` or `quote_snapshot.US.QQQ.update_time`. A missing or blank source is a hard error: an origin-less clock is a sandbox clock. |
+| `system_clock` | Optional ISO-8601 UTC, the sandbox clock. Used only to measure disagreement. Skew over 2 minutes sets `skew_flag`; skew over 15 minutes is a hard error (exit 2), because one of the two clocks is wrong and the scan will not pick one. |
 | `entries_today` | Optional map, ticker to count. Absent means no entry is recorded for that ticker, and the scanner says so; Guard's R8 remains the authority against the broker. |
 | `tickers` | Required. Must contain all seven Mag 7 symbols plus `QQQ`. |
 | `tickers.*.quote` | Required: `last`, `bid`, `ask`, `ts`. |
@@ -140,10 +154,15 @@ timezone is rejected: ET is never inferred from a bare clock time.
 
 ## Output
 
-`--json` writes the full object: `now_utc`, `now_et`, `now_sgt`, `window_open`, `window_note` and
-one `results` entry per ticker with `pass`, `failed_condition`, `reason`, `or_high`, `or_low`,
-`or_width_pct`, `last_15m_close`, `last_15m_end_et`, `quote_last`, `chase_pct`,
-`qqq_price`, `qqq_open_0930`, `qqq_pct`, `quote_ts`, `quote_age_s`, `entries_today`.
+`--json` writes the full object: `now_utc`, `now_et`, `now_sgt`, `window_open`, `window_note`,
+`market_clock_utc`, `market_clock_et`, `market_clock_sgt`, `market_clock_source`,
+`system_clock_utc`, `skew_minutes`, `skew_flag`, and one `results` entry per ticker with `pass`,
+`failed_condition`, `reason`, `or_high`, `or_low`, `or_width_pct`, `last_15m_close`,
+`last_15m_end_et`, `quote_last`, `chase_pct`, `qqq_price`, `qqq_open_0930`, `qqq_pct`, `quote_ts`,
+`quote_age_s`, `entries_today`.
+
+Copy `market_clock_utc`, `market_clock_source`, `system_clock_utc`, `skew_minutes` and `skew_flag`
+into every proposal line, so the clock each verdict used is on the record.
 
 Cost fields still belong to Scout: `limit_price` = ask × 1.0005, `stop_price` =
 max(`ORL`, entry × 0.985), `target_price` = entry + 2 × (entry − stop). The scanner does not size
@@ -155,6 +174,9 @@ positions, does not read equity and never touches an order.
 python3 tests/run_scan_tests.py
 ```
 
-33 cases: each condition pass and fail, both width boundaries, the 1.0% chase boundary, unclosed
+42 cases: each condition pass and fail, both width boundaries, the 1.0% chase boundary, unclosed
 and time-inferred bars, stale quotes, missing opening-range bars, missing tickers, naive timestamps,
-misaligned bar times, epoch ms and s, the CLI window check and the exit-2 path.
+misaligned bar times, epoch ms and s, the CLI window check and the exit-2 path, and the clock cases:
+in-window, out-of-window, missing market clock, missing or blank clock source, a skewed sandbox
+clock that leaves the verdict with the market clock, a sub-2-minute skew that does not flag, a skew
+past 15 minutes that refuses to scan, and the source/skew line printed by the window gate.

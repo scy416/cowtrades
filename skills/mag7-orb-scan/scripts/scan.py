@@ -26,6 +26,12 @@ WIDTH_MIN = 0.004
 WIDTH_MAX = 0.025
 CHASE_MAX = 0.010
 
+# The clock is the market's, never the sandbox's. A system clock more than
+# SKEW_MAX_MINUTES away from the market clock means one of the two is wrong and
+# the scan must not guess which: no verdict, exit 2.
+SKEW_MAX_MINUTES = 15
+SKEW_FLAG_MINUTES = 2
+
 # Bars carry their END time (moomoo time_key is the bar's close), so the first
 # opening-range bar ends 09:45 ET and covers 09:30-09:45.
 OR_FIRST_BAR = (9, 45)    # end of the 09:30-09:45 ET bar
@@ -273,6 +279,44 @@ def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
     return result
 
 
+def load_market_clock(data, now_utc, system_clock):
+    """Validate the market clock and measure its disagreement with the sandbox.
+
+    `now_utc` is always the market clock. `market_clock_source` must name where
+    it came from; `system_clock` is the sandbox's own reading and is used only
+    to detect disagreement, never to decide anything.
+    """
+    source = data.get("market_clock_source")
+    if not isinstance(source, str) or not source.strip():
+        raise ScanError(
+            "root: missing 'market_clock_source' — the scan needs the market clock's origin, "
+            "never the sandbox clock")
+    source = source.strip()
+    clock = {
+        "market_clock_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "market_clock_et": to_et(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "market_clock_sgt": to_sgt(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "market_clock_source": source,
+        "system_clock_utc": None,
+        "skew_minutes": None,
+        "skew_flag": None,
+    }
+    if system_clock is None:
+        clock["skew_flag"] = False
+        return clock
+    skew = (now_utc - system_clock).total_seconds() / 60.0
+    clock["system_clock_utc"] = system_clock.strftime("%Y-%m-%dT%H:%M:%SZ")
+    clock["skew_minutes"] = round(skew, 1)
+    clock["skew_flag"] = abs(skew) > SKEW_FLAG_MINUTES
+    if abs(skew) > SKEW_MAX_MINUTES:
+        raise ScanError(
+            "market clock %s (%s) is %.1f minutes from the system clock %s; more than %d minutes "
+            "means one clock is wrong, so no verdict" % (
+                clock["market_clock_utc"], source, skew,
+                clock["system_clock_utc"], SKEW_MAX_MINUTES))
+    return clock
+
+
 def load_input(path):
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -285,7 +329,10 @@ def load_input(path):
     for field in ("now_utc", "tickers"):
         if field not in data:
             raise ScanError("root: missing %r" % field)
+    system_clock = data.get("system_clock")
     now_utc = parse_ts(data["now_utc"], "now_utc")
+    clock = load_market_clock(
+        data, now_utc, None if system_clock is None else parse_ts(system_clock, "system_clock"))
     tickers = require_mapping(data["tickers"], "tickers")
     missing = [symbol for symbol in SYMBOLS if symbol not in tickers]
     if missing:
@@ -293,11 +340,11 @@ def load_input(path):
     entries = data.get("entries_today", {})
     if not isinstance(entries, dict):
         raise ScanError("entries_today: expected an object mapping ticker to a count")
-    return now_utc, tickers, entries
+    return now_utc, clock, tickers, entries
 
 
 def run(data_path):
-    now_utc, tickers, entries = load_input(data_path)
+    now_utc, clock, tickers, entries = load_input(data_path)
     is_open, window_note = session_state(now_utc)
     qqq_block = require_mapping(tickers[FILTER], "tickers.%s" % FILTER)
     if "open_0930" not in qqq_block:
@@ -314,6 +361,7 @@ def run(data_path):
         "window_note": window_note,
         "results": [],
     }
+    scan.update(clock)
     for ticker in MAG7:
         result = scan_ticker(ticker, require_mapping(tickers[ticker], "tickers.%s" % ticker),
                              now_utc, qqq, int(entries.get(ticker, 0)))
@@ -325,10 +373,24 @@ def run(data_path):
     return scan
 
 
+def format_clock(clock):
+    text = "market clock %s UTC = %s ET / %s SGT | source %s" % (
+        clock["market_clock_utc"], clock["market_clock_et"], clock["market_clock_sgt"],
+        clock["market_clock_source"])
+    if clock.get("system_clock_utc"):
+        text += " | system clock %s | skew %.1f min%s" % (
+            clock["system_clock_utc"], clock["skew_minutes"],
+            " SKEW FLAG" if clock.get("skew_flag") else "")
+    else:
+        text += " | system clock not supplied"
+    return text
+
+
 def format_table(scan):
     lines = [
         "scan %s UTC / %s ET / %s SGT — %s" % (
             scan["now_utc"], scan["now_et"], scan["now_sgt"], scan["window_note"]),
+        format_clock(scan),
         "%-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
             "TICK", "PASS", "COND", "ORH", "ORL", "WIDTH%", "15M", "CHASE%", "QQQ%", "REASON"),
     ]
@@ -356,7 +418,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Mag 7 opening-range scan (read-only)")
     parser.add_argument("--input", help="scan input JSON")
     parser.add_argument("--json", dest="json_out", help="write the full result object here")
-    parser.add_argument("--now", help="with --window-only: current time, ISO-8601 UTC or epoch")
+    parser.add_argument("--now", help="market clock, ISO-8601 UTC or epoch (never the sandbox clock)")
+    parser.add_argument("--now-source", default="unspecified",
+                        help="with --now: the tool and field the market clock came from")
+    parser.add_argument("--system-clock",
+                        help="with --now: the sandbox clock, used only to measure skew")
+    parser.add_argument("--system-clock-now", action="store_true",
+                        help="with --now: measure skew against this process's own clock, "
+                             "so the caller needs no second command")
     parser.add_argument("--window-only", action="store_true",
                         help="print OPEN/CLOSED for --now and exit; fetches no market data")
     args = parser.parse_args(argv)
@@ -364,13 +433,18 @@ def main(argv=None):
     try:
         if args.window_only:
             if not args.now:
-                raise ScanError("--window-only requires --now")
+                raise ScanError("--window-only requires --now, and --now must be the market clock")
             now_utc = parse_ts(args.now, "--now")
+            if args.system_clock and args.system_clock_now:
+                raise ScanError("--system-clock and --system-clock-now are mutually exclusive")
+            if args.system_clock_now:
+                system_clock = datetime.now(timezone.utc).replace(microsecond=0)
+            else:
+                system_clock = None if args.system_clock is None else parse_ts(args.system_clock, "--system-clock")
+            clock = load_market_clock({"market_clock_source": args.now_source}, now_utc, system_clock)
             is_open, note = session_state(now_utc)
             print("%s %s" % ("OPEN" if is_open else "CLOSED", note))
-            print("ET %s / SGT %s" % (
-                to_et(now_utc).strftime("%Y-%m-%d %H:%M:%S"),
-                to_sgt(now_utc).strftime("%Y-%m-%d %H:%M:%S")))
+            print(format_clock(clock))
             return 0
         if not args.input:
             raise ScanError("--input is required unless --window-only is used")

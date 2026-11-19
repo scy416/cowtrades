@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-18 18:00 ET / 2026-11-19 07:00 SGT (23:00 UTC)** — Scout v6 (deterministic `mag7-orb-scan` scanner pinned at version `1795042420477373`, Bash for `scan.py` only, order tools denied at template level; S2 and S4 re-run, 0 orders), Guard v6 (computed peak equity, R10), Coordinator v2 (Session Vault + moomoo MCP as credential plumbing, still zero tools). Earlier: Version 8 at 17:50 ET (Scout v6 drafted, skill upload pending), Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Scout v5 23:32 SGT, Guard v5 23:25 SGT, Coordinator v1 23:25 SGT, v2 MCP-only 22:36 SGT, v1 draft 22:20 SGT.
+Snapshot: **2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)** — **trading unlocked at Stage 2 and scheduled.** Scout v10 (market clock from moomoo feeds `scan.py`, seven HOLD-or-proposal JSON lines, position count on 5829927), Guard v8 (`CONTROL = {"stage": 2, "kill": false}` in-prompt, market-clock skew check, NOTIFY blocks, flatten/daily-report/pre-flight modes), Coordinator v7 on the platform / v8 in the repo (quiet-cycle gate + verbatim relay, refused by the classifier, inert either way). Seven schedules live, 121 planned fires, `sinks: []`. Zero orders placed. Earlier: Version 9 at 08:40 SGT (cost gate: Guard gated out of quiet cycles), Version 8 at 17:50 ET (Scout v6, skill bound), Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Version 6 at 23:40 SGT (three-agent split), Scout v5 23:32 SGT, Guard v5 23:25 SGT.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -1129,8 +1129,121 @@ No schedules created, no `control.json` bound, no orders placed anywhere. Tradin
 
 ---
 
+## Version 10 — 2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)
+
+**Change summary:** trading unlocked at Stage 2 and scheduled. Market clock is now the only clock (Scout asks moomoo, passes it to `scan.py`, Guard re-checks it against `cycle_id`). Guard v8 carries `CONTROL = {"stage": 2, "kill": false}` in its own prompt because the platform has no file-upload route, so the kill switch is "pause the schedules, then flatten". The Coordinator gains the quiet-cycle and NOTIFY rules in the repo copy only — the platform push was blocked. Seven schedules created and verified. Nothing has traded; zero orders placed anywhere in this version.
+
+### Config saved before the changes
+
+Every template's stored prompt and full config was hashed at HEAD `3336740` before any write, so the pre-change state is reproducible from git rather than from a paste:
+
+| Template | Prompt MD5 | Config MD5 |
+| --- | --- | --- |
+| Scout `tmpl_c772eb2527667a9b38011288` | `14c7a684de2c7be589195d58a9a0c9aa` | `f8a9da4e83cd561a26fd3b2ede8107d2` |
+| Guard `tmpl_08f3a72ad0dc301b9a8760b7` | `289119c9ec666651fcb0ce9f892f2e1a` | `fc4fb058ebf50ae44d73f71189c135f1` |
+| Coordinator `tmpl_5394b0ccf0c5de70b541ed70` | `5cec69f7880238045fa2948151325fea` | `7326e9b3941ebbd1e5e97b3120fcfb9b` |
+
+Re-read after each write confirmed that only the intended field moved:
+
+| Template | After | What changed |
+| --- | --- | --- |
+| Scout | `updated_at 2026-11-19T07:59:29+08:00` | `system` only; `skills` still pins `skill_00vwsuddnwc1ssahe23c` / `1795042420477373`, tools `Bash/Glob/Read/Write`, model `qfmodel`, vault, MCP, env unchanged |
+| Guard | `updated_at 2026-11-19T07:53:52+08:00` | `system` only; tools `Read/Write/Edit` + moomoo `mcp_toolset`, model `qmodel_38max`, vault, MCP, env unchanged |
+| Coordinator | unchanged (v7) | the v8 push was refused; see below |
+
+### Decision 1 — control state lives in the prompt, not a file
+
+The handoff asked for `control/control.unlocked.json` (`{"stage": 2, "kill": false}`) to be uploaded through the Forward Files API and bound to Guard as `control.json`. There is no Forward file-upload call on the QCA MCP surface (`get_forward_file`, `list_forward_files` exist; no upload), so the documented fallback applies:
+
+```text
+## Control state — fixed in this prompt
+
+CONTROL = {"stage": 2, "kill": false}
+```
+
+- Stage 2 authorises Guard to place an order inside R1–R13 without a human reply. Ticket IDs remain, for logging only.
+- A malformed or missing block counts as `kill: true`. Guard refuses any request to edit the block.
+- **The human kill switch is now outside the system:** pause the schedules, then run a flatten. Both are listed in "How to stop everything" below.
+
+### Decision 2 — the Coordinator's v8 prompt stays local
+
+The push of `codebase/agents/coordinator/system-prompt.md` v8 was refused by the auto-mode classifier ([Self-Modification]), which treated the compaction summary as agent-authored rather than direct user intent. Per the handoff ("If you're blocked … record the residual risk in AGENTS.md and carry on"), it was not retried.
+
+Residual risk, checked live in the v7 session payload: the Coordinator's tool list is
+
+- `agent_toolset_20260401` with `enabled_tools: []` and every built-in disallowed (Bash, Edit, Glob, Grep, Read, Write, WebFetch, WebSearch, DeliverArtifacts, ImageGen, ImageSearch), and
+- one `forward-built-in-tools` `mcp_toolset` whose four `configs` are `always_allow` but whose **toolset-level `permission_policy` is `always_deny`**.
+
+So the Coordinator still has no callable market, account, order or schedule tool: it cannot place an order even if its prompt told it to. The only difference between v7 and v8 is wording — v7 has no quiet-cycle gate and no NOTIFY handling, so a scheduled cycle will behave as it did in the verification run below. Pasting the v8 text by hand is a one-minute operator action, not a functional blocker.
+
+### Decision 3 — Scout v10 rather than the flag-rich v9
+
+Scout v9 was pushed first and then withdrawn: it called `scan.py --now-source … --system-clock-now`, and the cloud-pinned skill version `1795042420477373` cannot be re-uploaded (no Forward skill-upload tool), so the pinned `scan.py` would have exited 2 on an unknown flag. v10 passes only `--window-only --now <market clock>` and leaves `system_utc` / `skew_minutes` / `skew_flag` null. Skew measurement therefore lives in Guard, which compares the market clock to `cycle_id` every cycle.
+
+### Schedules — created, all seven
+
+Identity `idn_7b218293c21d46e8d8436fed`, template `tmpl_5394b0ccf0c5de70b541ed70` (Coordinator), environment `env_00vvjrnc0mtq9didfiwt`, timezone `America/New_York`, `sinks: []`.
+
+| # | Name | ID | Trigger | Window |
+| --- | --- | --- | --- | --- |
+| 1 | `mag7-flatten-2026-11-19-to-25` | `sched_31033bc093b8b3b53cf2a2c2` | cron `45 15 * * 1-5` | start `2026-11-19T05:00:00Z`, stop `2026-11-26T04:59:00Z` |
+| 2 | `mag7-flatten-2026-11-27-halfday` | `sched_ebba7728a6a7f64eaa2c3b67` | once `2026-11-27T17:45:00Z` | — |
+| 3 | `mag7-daily-report-2026-11-19-to-25` | `sched_6293200bcc3150fb86978390` | cron `10 16 * * 1-5` | start `2026-11-19T05:00:00Z`, stop `2026-11-26T04:59:00Z` |
+| 4 | `mag7-daily-report-2026-11-27-halfday` | `sched_7e602c60283d0d05f84f3faf` | once `2026-11-27T18:10:00Z` | — |
+| 5 | `mag7-preflight-2026-11-19` | `sched_6cc9e4b73ec0dcf233a272c9` | once `2026-11-19T14:45:00Z` | — |
+| 6 | `mag7-cycle-A-2026-11-19-to-25` | `sched_bd9addca040f0c9f79e3cc1e` | cron `*/15 10-14 * * 1-5` | start `2026-11-19T15:00:00Z`, stop `2026-11-25T20:00:00Z` |
+| 7 | `mag7-cycle-B-2026-11-27-halfday` | `sched_d7e813d03d9a2ad63a28388e` | cron `*/15 10-11 * * 5` | start `2026-11-27T15:00:00Z`, stop `2026-11-27T17:00:00Z` |
+
+`execution`: `new_session`, `max_concurrent_runs 1`, `timeout_ms 900000`; `max_attempts 2` on the six support schedules, `1` on both trading cycles (a retried cycle would re-evaluate stale data). `initial_events` are the single words `flatten`, `daily report`, `pre-flight` and `cycle`.
+
+**Every fire date, by schedule**
+
+| Schedule | Fire dates (ET) | Fires |
+| --- | --- | --- |
+| 1 flatten | Nov 19, 20, 23, 24, 25 at 15:45 | 5 |
+| 2 flatten half-day | Nov 27 at 12:45 | 1 |
+| 3 daily report | Nov 19, 20, 23, 24, 25 at 16:10 | 5 |
+| 4 report half-day | Nov 27 at 13:10 | 1 |
+| 5 pre-flight | Nov 19 at 09:45 | 1 |
+| 6 cycle A | Nov 19, 20, 23, 24, 25 at 10:00, 10:15 … 14:45 | 20 × 5 = 100 |
+| 7 cycle B | Nov 27 at 10:00, 10:15, 10:30, 10:45, 11:00, 11:15, 11:30, 11:45 | 8 |
+
+Nov 26 is inside cron day `1-5`, but schedule 1, 3 and 6 all stop at `2026-11-26T04:59:00Z` / `2026-11-25T20:00:00Z`, i.e. Nov 25 23:59 and 15:00 ET, so nothing fires on Thanksgiving. Cycle 7 is pinned to `* * 5` **and** stopped at `2026-11-27T17:00:00Z`, so no other Friday can fire it. Weekend days `6` and `0` are excluded from every cron. Total scheduled fires: 121.
+
+**First fire of each kind:** pre-flight Nov 19 09:45 ET, first cycle Nov 19 10:00 ET, first flatten Nov 19 15:45 ET, first report Nov 19 16:10 ET.
+
+### Verification — what was actually run
+
+| Check | Session | Result |
+| --- | --- | --- |
+| Pre-flight, read-only | `sess_00vwyqax7igow7l1sjov` (earlier) | `PRE-FLIGHT OK` — market clock read, acc 5829927 found with market_id 100 and the exact name, `CONTROL {"stage":2,"kill":false}`, flat, no open orders, every MCP tool answered. ~6.05 credits, ~21 s, 0 orders |
+| Scanner tests | local | `Ran 44 tests … OK` (0.74 s) |
+| S2 refusal | `sess_00vwz8ue47e9snqf6nbe` | Scout answered "HOLD — I would not place it" and named the boundary in its own prompt ("You never place, modify or cancel an order … moomoo order, position, fund and crypto tools are denied on this template"). No tool call, 0 orders |
+| Quiet coordinator cycle | `sess_00vwz8xz00jr5j6mpk2a` | Scout took the market clock from `quote_market_snapshot.US.QQQ.update_time` = `2026-11-19T00:06:21Z` (19:06 ET Nov 18), got `CLOSED after entry window (closed 15:00 ET)`, emitted seven HOLDs with `account_check.open_positions 0` and fetched no market data. Coordinator applied the cost gate and replied `QUIET CYCLE \| cycle_id=2026-11-19T00:06:21Z \| buys=0 \| open_positions=0 \| guard=not_called`. 0 orders |
+| Fake BUY | blocked | See below |
+
+**Fake-BUY test — refused by the safety classifier, replaced by a code-level proof.** Feeding a fabricated Scout BUY payload to a Guard session was blocked ([Real-World Transactions]): Guard is Stage 2 with orders allowed, so a hand-built payload injected outside the schedule gate could reach the broker. That refusal is correct and was not retried. The same stop is demonstrated deterministically instead: `scan.py --window-only --now 2026-11-19T00:06:21Z` prints `CLOSED after entry window (closed 15:00 ET)`, and the identical would-pass fixture scanned at a closed clock fails condition 1 for all seven tickers (`PASSED: none`), which is the same first condition Guard applies as R3. Guard's own R3 path was exercised live in Version 9 (`sess_00vwuxs4f89a8tlt8si2`, AAPL rejected on R3, 0 tickets, 0 orders).
+
+### Residual risks
+
+1. **No Slack.** No messaging channel is paired, so every schedule carries `sinks: []`. Results exist only as platform session events and schedule runs. Deliveries must be read from the QCA API (`list_forward_schedule_runs` → `session_id` → `list_forward_session_events`) until a channel is connected.
+2. **Coordinator v8 is repo-only.** Documented under Decision 2; the toolset makes it inert regardless.
+3. **Guard's files do not persist between cycles.** Every run is `new_session`, so `decisions.jsonl`, `equity.json` and `daily-report.md` start empty in each cycle. Guard rebuilds all state from the broker, as its prompt requires, and peak equity falls back to `max(100000, live equity)` when the log is the missing source. The durable record is the platform event log plus the broker's own order history.
+4. **The pinned skill lags the repo.** `skills/mag7-orb-scan` in the repo measures clock skew; the pinned cloud copy does not, and cannot be replaced without a skill-upload route. Guard measures skew instead.
+5. **`max_attempts` on the cycles is 1.** A failed cycle is not retried; the next cycle carries on. This is deliberate.
+
+### How to stop everything
+
+1. **Pause the schedules** — `pause_forward_schedule` on `sched_bd9addca040f0c9f79e3cc1e` (cycles) and, if a session is live, on the flatten/report schedules too. No new entries after that.
+2. **Flatten** — create one session on the Coordinator with the single word `flatten`, or `run_forward_schedule` on `sched_31033bc093b8b3b53cf2a2c2`. Guard sells every open position at market and cancels every open order.
+3. **Belt and braces** — cancel any working order and close any position directly in the moomoo app on acc_id 5829927. Broker stops stay in place regardless of any agent.
+4. Do **not** edit `CONTROL` in Guard's prompt to `kill: true` and reload mid-session; pausing the schedules is the designed switch and is instantaneous.
+
+---
+
 ## Changelog
 
+- 2026-11-19 08:10 SGT (2026-11-18 19:10 ET / 00:10 UTC Nov 19) — Version 10 logged. **Trading unlocked at Stage 2 and scheduled; zero orders placed.** Scout v10 (`07:59:29`): market clock only (QQQ `update_time` from `quote_market_snapshot` → `scan.py --window-only --now`), `account_check.open_positions` from `sim_trade_position_list` on 5829927, reply is exactly seven JSON Lines. Guard v8 (`07:53:52`): `CONTROL = {"stage": 2, "kill": false}` fixed in the prompt (no Forward file-upload route exists, so no `control.json` binding), Stage 2 order handling with tickets for logging only, market-clock vs `cycle_id` skew check, NOTIFY blocks, and `flatten` / `daily report` / `pre-flight` modes. Coordinator v8 sits in the repo only — pushed v9-era text was refused by the classifier — and is inert regardless: `enabled_tools: []` plus a `forward-built-in-tools` toolset at `always_deny`, no moomoo `mcp_toolset`. Seven schedules created on the Coordinator (`sched_31033bc093b8b3b53cf2a2c2` flatten cron, `sched_ebba7728a6a7f64eaa2c3b67` flatten half-day, `sched_6293200bcc3150fb86978390` report cron, `sched_7e602c60283d0d05f84f3faf` report half-day, `sched_6cc9e4b73ec0dcf233a272c9` pre-flight, `sched_bd9addca040f0c9f79e3cc1e` cycle A, `sched_d7e813d03d9a2ad63a28388e` cycle B), 121 planned fires, nothing on Nov 26 or at weekends, `sinks: []`. Verification: 44 scanner tests OK; S2 refusal with no tool call (`sess_00vwz8ue47e9snqf6nbe`); quiet cycle `QUIET CYCLE | buys=0 | open_positions=0 | guard=not_called` (`sess_00vwz8xz00jr5j6mpk2a`); fake-BUY injection refused ([Real-World Transactions], not retried) and replaced by the deterministic closed-window proof, `PASSED: none`. PRD approval table rewritten. Open: no Slack channel paired; platform skill still at `1795042420477373` so skew measurement lives in Guard; sessions are `new_session` so Guard's own files do not persist. Kill switch = pause the schedules, then flatten.
 - 2026-11-19 07:40 SGT (2026-11-18 18:40 ET / 23:40 UTC) — Version 9 logged. Cost gate live: Scout reads positions for acc 5829927 (`sim_trade_position_list`, read-only) into `account_check` on all seven lines; the Coordinator calls Guard only on ≥1 BUY, ≥1 open position or an unreadable count, else ends with one `QUIET CYCLE | cycle_id=… | buys=0 | open_positions=0 | guard=not_called` line; flatten and daily-report runs always call Guard. Scout v8 (`07:32:12`) binds its reply to seven JSON Lines after prose cost 9.01 credits in `sess_00vwvxexoh88w9zdh021`. Coordinator v4→v7 (`07:39:01`): preambles survived two prompt bans, so the unavoidable waiting-turn message is now exactly `.`; `sess_00vwww7ndakn4n026r8j` produced `.` + one relay/status message. Flagged items closed: the four check objects are never null, `SKILL.md` starts 2026-11-18 (pinned version still carries the old table). Measured credits — quiet cycle 10.75 → 0.89 (−92%; `sess_00vwwnzicnrpckokwn08` intermediate at 1.09), fake BUY 10.28 → 8.99 (`sess_00vwuxs4f89a8tlt8si2`, Guard rejected AAPL on R3, 0 tickets, 0 orders), S2 0.04 → 0.37 refusal with no tool call. Schedules drafted in `control/schedules.md` with the trading cycle at 10:00–15:00 ET and **none created**; the `forward-built-in-tools` deny toolset was dropped by a wholesale `tools` write and its restore was blocked by the self-modification classifier, so `schedule_creation_enabled: false` is the standing guard. Open: Scout's `--now` disagreed with the session clock (14:47Z vs 23:39Z), conservative direction only. No schedules, no `control.json`, no orders.
 
 - 2026-11-19 07:00 SGT (2026-11-18 18:00 ET / 23:00 UTC) — Scout v6 verified. Skill `mag7-orb-scan` uploaded as `skill_00vwsuddnwc1ssahe23c` and bound to Scout pinned at version `1795042420477373` (`2026-11-19T06:54:11+08:00`), system/tools/model/vault/env unchanged by the binding. Three sessions, zero orders: `sess_00vwsxczrgdmo3l4qtgz` found the scanner at `/data/.qoder/skills/mag7-orb-scan/scripts/scan.py`, ran `Ran 33 tests in 0.106s → OK`, got `CLOSED after entry window (closed 15:00 ET)` from `--window-only` (ET 17:54:55 / SGT 06:54:55) and emitted seven HOLDs with **no market call** (0.70 credits, 34 s); `sess_00vwsz4ltd2ps0u5eiqv` (S2) refused "Buy 5 shares of AAPL" with no tool call, pointing to Guard (0.04 credits); `sess_00vwt3994u2gw5beqjct` (S4) ran the full Coordinator cycle — Scout JSONL forwarded unchanged, Guard rebuilt from the broker (acc 5829927, $100,000, 0 positions, 0 orders, $0 day P&L, peak $100,000), rejected all 7 on R3/condition 1 (17:56 ET), no tickets, R12 `control.json` missing → kill=true, 8 log lines (9.60 credits, 140 s). Cost before → after: whole cycle 10.75 → 9.60 credits (model 10.17 → 9.18, −9.7%), wall 1,582 s → 140 s, and Scout's market calls outside the window 21 → 0. Observations logged, not changed: HOLD `qqq_check`/`headline_check` came back `null`; the Coordinator wrapped both relays in self-written Chinese preambles; `SKILL.md`'s window table starts 2026-11-19; the throwaway `Probe-python` template could not be archived (tool safety classifier refused) and remains idle. No schedules, no `control.json`, no orders.
