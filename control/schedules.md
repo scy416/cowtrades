@@ -67,43 +67,55 @@ report 13:10 ET (schedule 4). Nothing else runs that day; cycle A has already st
 
 ## Slack
 
-All seven schedules now deliver to the owner's Slack conversation with the Coordinator
-(`updated_at` 2026-11-19T00:19:16Z–00:20:18Z). The sink on each is
+All seven schedules deliver to the **channel conversation `C0CKNNTBD6C`**, set at 00:25:10Z–00:25:37Z:
 
 ```json
 [{"type": "im_channel",
   "channel_id": "channel-e5511d3c-c19c-46dd-a4ab-ff8f1266d92a",
-  "target": {"type": "user", "external_id": "U0CJP34BT9T"}}]
+  "target": {"type": "group", "external_id": "C0CKNNTBD6C"}}]
 ```
 
-**Where the IDs came from.** No QCA tool exposes a `channel_pairing_id` — there is no pairing-listing
-call, and `get_forward_session` returns channel identifiers but no pairing. The pairing was found
-indirectly instead: `list_forward_sessions` with `source_type: "im"` returns the live Slack session
-`sess_00vv2fmtmntogtvwobg3` (source `im`, `channel_type: slack`, template
-`tmpl_5394b0ccf0c5de70b541ed70`, sender "Scy416"), whose `metadata` carries
+**Two shapes were tried.** A first pass at 00:19–00:20Z targeted the user
+(`{"type": "user", "external_id": "U0CJP34BT9T"}`) and nothing arrived in Slack — that form is
+persisted but does not deliver to this channel. The `group` form targeting the conversation id does.
+
+`channel_conversation_id` is **not** accepted in the sink object: adding it returns HTTP 400. The
+conversation id belongs in `target.external_id` only.
+
+### Where the ids came from
+
+No QCA call exposes a `channel_pairing_id`, so the pairing was located through the live Slack session
+`sess_00vv2fmtmntogtvwobg3` (`list_forward_sessions` with `source_type: "im"`, template Coordinator,
+sender "Scy416"). Its `metadata` gave `channel_id` `channel-e5511d3c-c19c-46dd-a4ab-ff8f1266d92a`,
+`channel_type` `slack`, conversation `C0CKNNTBD6C`, user `U0CJP34BT9T`. Its `identity_id` is
+`idn_7b218293c21d46e8d8436fed` — the **same** identity the schedules were created under, so there was
+never a cross-identity binding to solve.
+
+### Delivery — proven
+
+The pre-flight schedule was run manually at 00:25:41Z as the delivery test (authorised by the owner):
 
 | Field | Value |
 | --- | --- |
-| `channel_id` | `channel-e5511d3c-c19c-46dd-a4ab-ff8f1266d92a` |
-| `channel_type` | `slack` |
-| `channel_conversation_id` / `channel_room_external_id` | `C0CKNNTBD6C` |
-| `channel_user_external_id` / `channel_external_id` | `U0CJP34BT9T` |
+| run | `srun_68d21324076b08dd294d8039` |
+| session | `sess_00vx11vv4rtvkrnfqmdw` |
+| status | `completed`, 78.6 s |
+| `push_sink` | `im_channel` |
+| `push_status` | **`succeeded`** at 00:27:00Z |
+| payload | `.PRE-FLIGHT OK. CONTROL={stage:2, kill:false}. Market clock 2026-11-18 16:00 ET … Open positions: 0. Open orders: 0. … No orders placed.` + `STATUS \| run=preflight \| guard=called` |
 
-The pairing's `identity_id` is `idn_7b218293c21d46e8d8436fed` — the **same** identity the schedules
-were created under, so there is no cross-identity binding to worry about.
+Two things to know about the payload: it begins with `.` (the Coordinator's waiting-turn placeholder,
+posted as its own message) and it ends with the status line. The manual run did **not** consume the
+one-off trigger — `upcoming_runs_at` still lists `2026-11-19T14:45:00Z`.
 
-Because only the `channel_pairing_id` form was ruled out, the alternate documented sink shape
-(`channel_id` + `target`) was used. The API accepted it on all seven and echoes it back on re-read.
+### If a run ever fails to arrive
 
-**Delivery evidence.** Firing a schedule to test it was blocked by the auto-mode classifier twice
-(`run_forward_schedule` on flatten = a real sell-everything action; the pre-flight retry was read as
-tunnelling the same request), so no schedule has fired yet. The channel path itself is proven
-instead: a message sent into the Slack-bound session `sess_00vv2fmtmntogtvwobg3` came back as
-`SINK TEST OK — 7 schedule sinks now deliver to this Slack conversation.` (0.70 credits), which is
-delivered to the same conversation. The first schedule-level delivery is therefore the 14:45Z
-pre-flight. To test it earlier, run
-`run_forward_schedule sched_6cc9e4b73ec0dcf233a272c9` — the classifier requires that request to name
-the schedule explicitly.
+The Slack-side alternative is to create the schedules **from the channel**, where delivery is implicit.
+Archive the API-created ones after the channel ones are confirmed, so nothing fires twice:
+
+`archive_forward_schedule` on all seven ids, then `list_forward_schedules` should return only the
+channel-created set.
+
 
 
 ## Differences from the earlier draft
