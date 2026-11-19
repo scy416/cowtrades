@@ -1254,6 +1254,8 @@ The payload begins with `.` — the Coordinator's waiting-turn placeholder is pu
 message — and ends with `STATUS | run=preflight | guard=called`. The manual run did not consume the
 one-off trigger: `upcoming_runs_at` still lists `2026-11-19T14:45:00Z`.
 
+**Owner confirmation:** the message arrived in `C0CKNNTBD6C`; the owner pasted the full payload back at 07:20Z. Delivery is confirmed end to end and the channel-recreation fallback was not used.
+
 A message sent into a Slack-bound session (00:20Z) does **not** test a sink; only a schedule run
 does. That was a wrong test and it is recorded here as such.
 
