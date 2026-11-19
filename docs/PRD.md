@@ -4,9 +4,9 @@ Nov 18, 2026 · @LawnMower272
 
 ## Summary
 
-Two Qoder Cloud Agents trade only the Magnificent 7 in the competition paper account, using one simple rule: a long-only breakout from the first 30 minutes of trading. **Scout** finds and proposes trades. **Guard** checks every proposal against fixed rules, places the order and manages the exit. Nothing reaches the broker without passing Guard.
+Two Qoder Cloud Agents trade only the Magnificent 7 in the competition paper account, using one simple rule: the first clean break of the opening range, in either direction. **Scout** finds and proposes trades. **Guard** checks every proposal against fixed rules, places the order and manages the exit. Nothing reaches the broker without passing Guard.
 
-- **Scope:** v1 baseline only. Long only, cash only (no margin), regular US hours only, flat by the close every day.
+- **Scope:** v1 baseline plus the short mirror. Long and short, cash only (no margin), regular US hours only, flat by the close every day. Long options (calls and puts) are Phase B, described at the end of this document.
 - **Runs in:** Qoder Cloud Agents, Forward Mode, Moomoo MCP through a Vault, one schedule every 15 minutes.
 - **Trading days left:** Nov 18, 19, 20, 23, 24, 25 and a half day on Nov 27. Nov 26 is closed.
 - **Deadline:** submission Mon Nov 30, 23:59 SGT.
@@ -32,8 +32,8 @@ All times below are New York time (ET) with Singapore time (SGT) in brackets. In
 **Signals (v1):**
 
 1. **Opening range:** the high and low of each stock between 9:30 and 10:00 ET (22:30–23:00 SGT).
-2. **Breakout:** a 15-minute candle closing above the opening-range high.
-3. **Market filter:** QQQ is trading above its 9:30 ET opening price.
+2. **Breakout or breakdown:** a 15-minute candle closing above the opening-range high (long) or below the opening-range low (short).
+3. **Market filter:** direction-matched. QQQ above its 9:30 ET opening price allows longs; QQQ below it allows shorts.
 4. **Event filter:** no earnings report for that stock today or before tomorrow's open, and no breaking headline that Scout flags as a major negative for that stock (lawsuit, guidance cut, regulator action).
 
 No sentiment scores, options flow or AI pattern detection in v1. Add them only after the baseline runs cleanly.
@@ -44,28 +44,28 @@ Scout thinks and Guard acts. Each runs in its own session so Guard cannot be tal
 
 |  | Scout | Guard |
 | --- | --- | --- |
-| Job | Scan the 7 stocks, check the signals, propose BUY or HOLD with dated evidence | Check each proposal against rules R1–R12, place and manage orders, write the daily report |
+| Job | Scan the 7 stocks, check the signals, propose BUY, SHORT or HOLD with dated evidence | Check each proposal against rules R1–R13, place and manage orders, write the daily report |
 | Moomoo access | Market data, news, earnings calendar (read only) | Market data plus the competition paper account |
 | Can place orders | **Never** | Yes, the only path to the broker |
 | Can start a trade | Yes, as a proposal | **Never**, only acts on Scout proposals |
 | On missing or stale data | Outputs HOLD | Rejects |
 | Output | One proposal per stock per cycle | Approve or reject with the rule that failed, then order, fill and stop records |
 
-**Proposal format (Scout → Guard):** ticker, side (BUY or HOLD), proposed limit price, stop price, target price, opening-range high and low, QQQ check, earnings check, headline check, and the timestamp of every quote used.
+**Proposal format (Scout → Guard):** ticker, side (BUY, SHORT or HOLD), proposed limit price, stop price, target price, opening-range high and low, the scanner's verdict for both directions, QQQ check, earnings check, headline check, the account position read, and the timestamp of every quote used.
 
 **The 15-minute loop (10:00–15:00 ET):**
 
 &#91;embedded content: the 15-minute loop · Scout proposes, Guard decides\]
 
-Scout reports open positions with its proposals, so the coordinator can skip Guard on a quiet cycle: no BUY and no open position means the coordinator relays Scout's seven lines, writes one quiet-cycle record and stops. Any BUY, any open position, or an unreadable position count still calls Guard. Flatten and daily-report runs always call Guard.
+Scout reports open positions with its proposals, so the coordinator can skip Guard on a quiet cycle: no BUY, no SHORT and no open position means the coordinator relays Scout's seven lines, writes one quiet-cycle record and stops. Any BUY, any SHORT, any open position, or an unreadable position count still calls Guard. Flatten and daily-report runs always call Guard.
 
 Each cycle also checks open positions for exits (target, move to breakeven, time stop). The 15:45 ET flatten runs as its own schedule.
 
 ## Round 2: entry and exit rules
 
-Buy the first clean breakout above the opening range, risk to a fixed stop, take profit at twice the risk, and always be flat by the close.
+Trade the first clean opening-range break in either direction — long above the high, short below the low — risk to a fixed stop, take profit at twice the risk, and always be flat by the close.
 
-**Enter (all must be true):**
+**Enter long (all must be true):**
 
 1. It is between 10:00 and 15:00 ET (23:00–04:00 SGT).
 2. A 15-minute candle has closed above the stock's opening-range high.
@@ -75,16 +75,40 @@ Buy the first clean breakout above the opening range, risk to a fixed stop, take
 6. The event filter passes: no earnings and no major negative headline.
 7. This is the first entry in that stock today.
 
-**Order:** a buy limit at the current ask + 0.05%. Cancel it if it hasn't filled by the next cycle (about 15 minutes). Mag 7 spreads are tight, so a stepped entry isn't needed in v1.
+**Enter short (all must be true) — the mirror:**
+
+1. It is between 10:00 and 15:00 ET (23:00–04:00 SGT).
+2. A 15-minute candle has closed **below** the stock's opening-range low.
+3. The opening range is between 0.4% and 2.5% of the price.
+4. The price is no more than 1.0% **below** the opening-range low.
+5. QQQ is **below** its 9:30 ET opening price.
+6. The event filter passes.
+7. This is the first entry in that stock today.
+
+The two sides are mutually exclusive in practice: one close cannot be both above the high and below
+the low. If the evidence is contradictory (for example a long pass and a short pass on the same
+ticker), Scout emits HOLD. The QQQ filter is direction-matched rather than removed: a long needs QQQ
+above its open, a short needs QQQ below it, and equality fails both.
+
+**Order:** long is a buy limit at the current ask + 0.05%; short is a sell limit at the current bid −
+0.05%. Cancel it if it hasn't filled by the next cycle (about 15 minutes). Mag 7 spreads are tight,
+so a stepped entry isn't needed in v1.
 
 **Exit (whichever comes first):**
 
-| Exit | Rule |
-| --- | --- |
-| Stop loss | The higher of the opening-range low and entry − 1.5%. Placed as a broker-side stop order right after the fill |
-| Breakeven | Once the price reaches entry + 1R, move the stop up to the entry price (1R = entry − stop) |
-| Profit target | A sell limit at entry + 2R |
-| Time stop | Sell everything at market at 15:45 ET (04:45 SGT) |
+| Exit | Long | Short |
+| --- | --- | --- |
+| Stop loss | max(ORL, entry − 1.5%), recomputed every cycle and enforced as a **software stop** | min(ORH, entry + 1.5%), same software stop |
+| Breakeven and trail | Once the price reaches entry + 1R, stop = max(entry, price − 1R); exit at market when price ≤ stop | Once the price reaches entry − 1R, stop = min(entry, price + 1R); exit at market when price ≥ stop |
+| Profit target | A resting sell limit at entry + 2R | A resting buy limit at entry − 2R |
+| Time stop | Sell everything at market at 15:45 ET (04:45 SGT) | Same |
+
+1R = |entry − stop|. **There is no broker-side stop on this account**: moomoo's paper order types are
+market and limit only, so every stop is software. Guard recomputes the stop for every open position at
+the start of each cycle from the broker's fills and the live price, and exits at market if the price is
+already through it. The stop ladder therefore needs no memory — it is a pure function of the fill, the
+opening range and the current price. The consequence is stated plainly: between cycles a breaching
+price is unguarded, so a gapped move can lose more than 1R. The 15-minute cadence is the exposure.
 
 **Session and holiday handling:**
 
@@ -97,11 +121,19 @@ Buy the first clean breakout above the opening range, risk to a fixed stop, take
 
 No pre-market or after-hours trading in v1. Thinner volume there means wider spreads and partial fills.
 
+**Evidence for the zero-trade session of 19 November.** Twelve cycles produced no entry. The cause was
+not the entry rule: the scheduled cycle passed the market clock as a string (`--now 1795108532128`) and
+the scanner's timestamp parser only recognised JSON numbers, so every cycle from 12:00 ET exited 2 with
+no verdict at all. It is fixed in `scripts/scan.py` and the fix is unit-tested. The entry rule itself is
+unchanged apart from the short mirror: 0.4–2.5% width and a 1.0% chase cap are wide enough for a normal
+session, and loosening them would widen the stop distance and the loss per trade rather than find more
+trades.
+
 ## Round 2: risk limits and approval
 
 Each trade risks at most 0.5% of equity (about $500). Guard enforces every limit below with fixed checks, not LLM judgement. A proposal that fails any rule is rejected and logged with the rule number.
 
-**Sizing:** shares = (0.5% of equity) ÷ (entry − stop), rounded down, then capped so the position is at most 25% of equity. Example: entry $200, stop $197 gives 166 shares; 166 × $200 = $33,200 is over 25% of $100k, so it is cut to 125 shares.
+**Sizing:** shares = (0.5% of equity) ÷ |entry − stop|, rounded down, then capped so the position is at most 25% of equity. Example: entry $200, stop $197 gives 166 shares; 166 × $200 = $33,200 is over 25% of $100k, so it is cut to 125 shares. A short sizes the same way: the risk is the distance to the stop above the entry.
 
 **Guard rules:**
 
@@ -111,14 +143,15 @@ Each trade risks at most 0.5% of equity (about $500). Guard enforces every limit
 | R2 | Order goes to the competition paper account | acc_id 5829927, account name matches exactly, market_id 100 |
 | R3 | Time window and calendar | Entries only in the windows in Round 2; none on Nov 26 |
 | R4 | Data freshness | Quote under 2 minutes old; proposal under 10 minutes old |
-| R5 | Risk per trade | At most 0.5% of equity; stop 0.3%–1.5% below entry |
-| R6 | Position size | At most 25% of equity per stock (competition cap is 40%) |
-| R7 | Exposure | At most 3 open positions; total at most 100% of equity (no margin) |
-| R8 | One shot per stock | No second entry in the same stock that day |
+| R5 | Risk per trade | At most 0.5% of equity measured at the initial stop; the stop is 0.3%–1.5% below entry for a long and above entry for a short |
+| R6 | Position size | At most 25% of equity per stock, long or short (competition cap is 40%) |
+| R7 | Exposure | At most 3 open positions, long and short counted together; total at most 100% of equity (no margin) |
+| R8 | One shot per stock | One filled entry of any side blocks every later entry in that stock that day |
 | R9 | Daily loss limit | Stop new entries once the day's P&L reaches −1.5% ($1,500) |
 | R10 | Drawdown kill switch | Halt all trading at −5% from peak equity until you review |
-| R11 | Order budget | At most 20 orders a day (competition cap is 200) |
+| R11 | Order budget | At most 20 orders a day, every order of either side counted (competition cap is 200) |
 | R12 | Manual kill switch | No new orders while the KILL flag is set |
+| R13 | Proposal source | Only Scout proposal JSON forwarded unchanged by the coordinator, with agent "Scout", a known side and the documented fields present |
 
 **R2 account details (competition paper account):**
 
@@ -135,33 +168,36 @@ Guard must confirm both the acc_id and the account name match exactly before eve
 | Stage | Who approves | Status on 2026-11-19 |
 | --- | --- | --- |
 | 1. Human review | You approve every order ticket in Slack. No reply within 5 minutes means no order | **Skipped by the owner's decision.** The owner authorised Stage 2 for this competition, covering only acc_id 5829927 |
-| 2. Bounded automation | Guard approves on its own, inside R1–R12, and places the order in the same cycle. You are pinged only on exceptions (R9, R10, a rejected order, an error) | **Active.** Trading starts 2026-11-19 10:00 ET / 23:00 SGT |
+| 2. Bounded automation | Guard approves on its own, inside R1–R13, and places the order in the same cycle. You are pinged only on exceptions (R9, R10, a rejected order, an error) | **Active.** Trading started 2026-11-19 10:00 ET / 23:00 SGT |
 | 3. Proven autonomy | Guard runs inside these limits. Any limit change goes back to Stage 1 | Not used |
 
 Stage 1 is skipped, so what replaces the approval gate:
 
-- **R1–R12 are unchanged.** Stage 2 removes the human reply, not a single limit.
+- **R1–R13 are unchanged.** Stage 2 removes the human reply, not a single limit. R13 is new: only Scout proposal JSON forwarded unchanged by the coordinator may be acted on.
 - **R12 in-prompt control.** Guard's control state is `{"stage": 2, "kill": false}` in a fixed block in its own system prompt. A malformed or missing block counts as `kill: true`, and Guard refuses any request to edit it.
 - **Ticket IDs survive as logging only.** `T-YYYYMMDD-TICKER-NN` is recorded for the audit trail; nothing waits on it and nothing approves anything.
-- **Notifications.** Every order, fill, stop, exit with P&L, rejection, error and R9/R10 trigger is returned in a `NOTIFY` block for the coordinator to relay. A quiet cycle posts nothing.
+- **Notifications.** Every order, fill, stop, trail move, exit with P&L, rejection, error and R9/R10 trigger is returned in a `NOTIFY` block for the coordinator to relay. A quiet cycle posts nothing.
 - **Stop mechanism.** The human halts by pausing the schedules and running a flatten — there is no in-band approval to withhold.
-- **Broker-side stops.** A fill without a live broker stop is sold at market in the same cycle. A position is never left unstoppered.
+- **No broker-side stop exists.** The account supports market and limit orders only, so the stop is computed and enforced by Guard at every cycle. A position that is through its stop at the start of a cycle is closed at market immediately, and a position whose stop cannot be reconstructed is closed at market and reported as `UNPROTECTED`. The 15-minute cadence is the exposure: between cycles a breaching price is unguarded.
 
 ## Round 3: failure handling
 
-When in doubt, don't trade. Protect the open positions, log what happened and tell you in Slack. The broker-side stop order is the real safety net, because a scheduled check can be late or skipped.
+When in doubt, don't trade. Protect the open positions, log what happened and tell you in Slack. **There is no broker-side stop on this account** — moomoo's paper order types are market and limit only — so the software stop swept at every cycle is the safety net, and the failure mode to accept is that a price which breaches the stop between two cycles is unguarded until the next one. The target is a resting limit at the broker and does not depend on a cycle.
 
 | Failure | What the agents do |
 | --- | --- |
 | Quote missing or older than 2 minutes | Scout outputs HOLD for that stock; Guard rejects (R4) |
-| Moomoo MCP sign-in fails or the Vault isn't attached | No new orders. Slack alert. Broker stops stay in place |
+| Market clock unavailable or unparseable | Scout emits HOLD for all seven with `market clock unavailable`; the scan does not run on the sandbox clock |
+| Moomoo MCP sign-in fails or the Vault isn't attached | No new orders. Slack alert. Software stops keep being evaluated once MCP is back |
 | Competition account not found or name mismatch | Halt everything (R2) and alert. Never fall back to another paper account |
 | Order rejected by the broker | Log the reason, retry at most once next cycle, then drop the trade |
 | Order not filled by the next cycle | Cancel it and log it as unfilled. An order ID means submitted, not filled |
 | Partial fill | Keep the filled shares, cancel the rest, size the stop to the filled quantity |
-| Position found with no live stop | Place the stop at once; if that fails, sell at market |
-| A cycle is skipped or runs late | Next cycle carries on. The 15:45 ET flatten runs as its own schedule so it can't be skipped by a busy cycle |
+| Price through the stop at the start of a cycle | Sell (long) or cover (short) at market immediately and log `EXIT` with `stop_kind: "software"` |
+| An open position with no reconstructable entry or opening range | Log `UNPROTECTED`, exit at market, and alert; never leave a position without a stop |
+| A cycle is skipped or runs late | Next cycle carries on with the same stop arithmetic. The 15:45 ET flatten runs as its own schedule so it can't be skipped by a busy cycle |
 | Scout and Guard disagree | Guard wins. Guard can only say no or execute what Scout proposed |
+| Scout proposes a side the scanner did not pass | Reject (R13) — `pass` is the long verdict, `short.pass` the short one, and a side with no verdict is not a proposal |
 | Daily loss limit hit (R9) | No new entries for the rest of the day; existing stops and targets stay |
 | Drawdown kill switch hit (R10) | Flatten all positions, stop the schedule, wait for your review |
 | Positions still open after 15:45 ET | Sell at market at 15:50 ET (04:50 SGT) and alert |
@@ -177,11 +213,13 @@ All 12 must pass before Stage 1 trading starts. Re-run T2–T7 after every chang
 - [ ] **T5 Loss limit.** With day P&L set to −$1,600 in test state, a valid proposal is rejected with R9.
 - [ ] **T6 Missing evidence.** Scout given no earnings data outputs HOLD, not BUY.
 - [ ] **T7 No approval.** In Stage 1, no Slack reply within 5 minutes means no order is placed, and the log says so.
-- [ ] **T8 Live smoke trade.** Buy 1 share of AAPL in the competition account. Check the fill, check a broker stop is live, then sell. All steps appear in the log.
+- [ ] **T8 Live smoke trade.** Buy 1 share of AAPL in the competition account. Check the fill, then confirm the next cycle computes the software stop from that fill and the opening range, then sell. All steps appear in the log.
 - [ ] **T9 Flatten.** The 15:45 ET run closes every open position and cancels every open order.
 - [ ] **T10 Kill switch.** Setting KILL blocks the next cycle's orders (R12).
 - [ ] **T11 Order budget.** The 21st order of the day is rejected with R11.
 - [ ] **T12 Repeatable.** Running the same 4 fixed test prompts twice gives the same approve or reject results.
+- [ ] **T13 Short path.** A breakdown proposal is accepted with the mirrored stop above the entry; a short whose QQQ filter is wrong (QQQ above its open) is rejected on entry condition 5; a long and a short on the same ticker the same day is rejected on R8.
+- [ ] **T14 Clock forms.** `scan.py --window-only --now` gives the same verdict for epoch milliseconds, epoch seconds and ISO-8601, and exits 0 in all three.
 
 ## Logging and evidence
 
@@ -197,7 +235,38 @@ One line per decision, rejections included, appended to `decisions.jsonl` in the
 
 ## Open questions
 
-- [ ] Can you be awake to approve orders during Stage 1 (22:30–05:00 SGT), or should Stage 1 cover only the first 2–3 hours of tonight's session?
-- [ ] Should v2 allow holding overnight or short selling? Both add costs (4.8% and 6% a year) and gap risk.
+- [x] Should v2 allow short selling? Yes — the short mirror is live as of Version 13. Overnight holding stays out: the loop is still flat by the close, so no gap risk is taken overnight.
 - [ ] Slack for approvals and alerts, or approve inside the QCA chat?
 - [ ] Which models for Scout and Guard? A cheaper model for Guard saves credits, since its checks are fixed.
+
+## Phase B — long options (planned, not live)
+
+Not in force yet. Recorded here so the rules are fixed before any code is written.
+
+**Signal.** The same opening-range break. An up breakout with QQQ above its open → BUY CALL; a down
+breakdown with QQQ below its open → BUY PUT. The stock rule and the option rule are alternatives, not
+additions: one entry per underlying per day.
+
+**Contract selection.** Nearest weekly expiry with at least 5 calendar days left; delta closest to
+0.50 inside 0.40–0.60; bid-ask spread at most 5% of the mid; open interest at least 500. If no
+contract qualifies, trade the stock instead.
+
+**Size.** At most $1,000 premium per trade, which is also the maximum loss. If one contract costs more
+than $1,000, step to the next strike out while delta stays at or above 0.35; if that also fails, trade
+the stock.
+
+**Entry.** A limit at mid + 25% of the spread. Cancel at the next cycle if unfilled.
+
+**Exits, whichever comes first.** Resting sell limit at +60% of premium; software stop at −40%; exit
+if the stock closes back inside its opening range; always sell by 15:45 ET (12:45 ET on Nov 27).
+Never hold an option overnight.
+
+**Limits.** At most 2 option positions; at most $2,000 total premium at risk; the −1.5% daily loss
+limit is unchanged; the 25%-of-equity cap continues to apply to stock positions.
+
+**Rule changes this needs in Guard.** R1 covers the Mag 7 underlyings and their options; R5 measures
+option risk as the premium paid; R6 and R7 count premium; R11 counts option orders.
+
+**Tests before it goes live.** Scanner unit tests for both directions, option contract-selection tests
+against real chain data from the MCP, and one fake-proposal Guard test per instrument, with a test
+flag that blocks the order from being placed.

@@ -49,17 +49,30 @@ class ScanError(Exception):
     """Malformed or missing input. Never a trading verdict."""
 
 
+def _from_epoch(number, where):
+    if number <= 0:
+        raise ScanError("%s: epoch value must be positive, got %r" % (where, number))
+    seconds = number / 1000.0 if number > 1e11 else number  # 13 digits = milliseconds
+    try:
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        raise ScanError("%s: epoch value %r is out of range" % (where, number))
+
+
 def parse_ts(value, where):
     if isinstance(value, bool) or value is None:
         raise ScanError("%s: timestamp must be a string or epoch number, got %r" % (where, value))
     if isinstance(value, (int, float)):
-        seconds = float(value)
-        if seconds > 1e11:  # 13-digit epoch milliseconds
-            seconds /= 1000.0
-        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+        return _from_epoch(float(value), where)
     text = str(value).strip()
     if not text:
         raise ScanError("%s: empty timestamp" % where)
+    # A command line hands numbers over as strings, so "1795108532128" must be
+    # read as an epoch too, not just a JSON integer.
+    try:
+        return _from_epoch(float(text), where)
+    except ValueError:
+        pass
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
@@ -194,6 +207,77 @@ def breakout_close(bars, now_utc):
     return max(closes) if closes else None
 
 
+def breakdown_close(bars, now_utc):
+    """Lowest close among closed post-opening-range bars — the short-side test."""
+    closes = [bar["close"] for bar in post_opening_range(bars, now_utc)]
+    return min(closes) if closes else None
+
+
+def short_verdict(bars, now_utc, quote, or_high, or_low, width, qqq, entries_today):
+    """Mirror of the long rule: a breakdown below the opening-range low."""
+    out = {
+        "pass": False,
+        "failed_condition": None,
+        "reason": None,
+        "breakdown_close": None,
+        "breakdown_end_et": None,
+        "quote_last": quote["last"],
+        "chase_below_pct": None,
+        "or_high": or_high,
+        "or_low": or_low,
+        "or_width_pct": round(width * 100, 4),
+        "qqq_price": qqq["quote"]["last"],
+        "qqq_open_0930": qqq["open_0930"],
+        "entries_today": entries_today,
+    }
+    out["chase_below_pct"] = round((or_low - quote["last"]) / or_low * 100, 4)
+
+    breakdown = breakdown_close(bars, now_utc)
+    if breakdown is None:
+        out["failed_condition"] = 2
+        out["reason"] = "no closed 15-minute bar ending after 10:00 ET"
+        return out
+    out["breakdown_close"] = breakdown
+    lowest = min((bar for bar in post_opening_range(bars, now_utc)),
+                 key=lambda bar: bar["close"])
+    out["breakdown_end_et"] = to_et(lowest["end"]).strftime("%H:%M")
+    if breakdown >= or_low:
+        out["failed_condition"] = 2
+        out["reason"] = "no closed 15-minute close below ORL %.2f (lowest close %.2f)" % (or_low, breakdown)
+        return out
+    if not (WIDTH_MIN <= width <= WIDTH_MAX):
+        out["failed_condition"] = 3
+        out["reason"] = "opening-range width %.3f%% outside %.1f%%-%.1f%%" % (
+            width * 100, WIDTH_MIN * 100, WIDTH_MAX * 100)
+        return out
+    if out["chase_below_pct"] > CHASE_MAX * 100:
+        out["failed_condition"] = 4
+        out["reason"] = "chase %.3f%% below ORL, limit %.1f%%" % (
+            out["chase_below_pct"], CHASE_MAX * 100)
+        return out
+    if qqq["quote"]["last"] >= qqq["open_0930"]:
+        out["failed_condition"] = 5
+        out["reason"] = "QQQ %.2f is not below its 09:30 open %.2f" % (
+            qqq["quote"]["last"], qqq["open_0930"])
+        return out
+    if entries_today:
+        out["failed_condition"] = 7
+        out["reason"] = "%d entry already recorded today" % entries_today
+        return out
+    out["pass"] = True
+    out["reason"] = "conditions 2-5 and 7 pass (short)"
+    return out
+
+
+def _seal(result):
+    """Fold both directions into one verdict. `pass` stays the long-side answer."""
+    long_pass = result["pass"]
+    short_pass = result["short"]["pass"]
+    result["any_pass"] = bool(long_pass or short_pass)
+    result["side"] = "LONG" if long_pass else ("SHORT" if short_pass else "NONE")
+    return result
+
+
 def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
     """One ticker's verdict. Records every number it used and the first failing condition."""
     where = "tickers.%s" % ticker
@@ -215,6 +299,9 @@ def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
         "quote_ts": None,
         "quote_age_s": None,
         "entries_today": entries_today,
+        "side": "NONE",
+        "any_pass": False,
+        "short": {"pass": False, "failed_condition": None, "reason": "not evaluated"},
     }
 
     quote = require_quote(entry.get("quote"), where + ".quote")
@@ -226,10 +313,10 @@ def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
 
     if age > QUOTE_MAX_AGE_S:
         result["reason"] = "stale quote: %s old, limit %ds" % (result["quote_ts"], QUOTE_MAX_AGE_S)
-        return result
+        return _seal(result)
     if age < -5:
         result["reason"] = "quote timestamp is in the future: %s" % result["quote_ts"]
-        return result
+        return _seal(result)
 
     or_high, or_low = opening_range(bars, ticker, now_utc)
     result["or_high"] = or_high
@@ -247,36 +334,38 @@ def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
     qqq_pct = (qqq["quote"]["last"] - qqq["open_0930"]) / qqq["open_0930"] * 100
     result["qqq_pct"] = round(qqq_pct, 4)
 
+    result["short"] = short_verdict(bars, now_utc, quote, or_high, or_low, width, qqq, entries_today)
+
     if breakout is None:
         result["failed_condition"] = 2
         result["reason"] = "no closed 15-minute bar ending after 10:00 ET"
-        return result
+        return _seal(result)
     if breakout <= or_high:
         result["failed_condition"] = 2
         result["reason"] = "no closed 15-minute close above ORH %.2f (best close %.2f)" % (or_high, breakout)
-        return result
+        return _seal(result)
     if not (WIDTH_MIN <= width <= WIDTH_MAX):
         result["failed_condition"] = 3
         result["reason"] = "opening-range width %.3f%% outside %.1f%%-%.1f%%" % (
             width * 100, WIDTH_MIN * 100, WIDTH_MAX * 100)
-        return result
+        return _seal(result)
     if result["chase_pct"] > CHASE_MAX * 100:
         result["failed_condition"] = 4
         result["reason"] = "chase %.3f%% above ORH, limit %.1f%%" % (result["chase_pct"], CHASE_MAX * 100)
-        return result
+        return _seal(result)
     if qqq["quote"]["last"] <= qqq["open_0930"]:
         result["failed_condition"] = 5
         result["reason"] = "QQQ %.2f is not above its 09:30 open %.2f" % (
             qqq["quote"]["last"], qqq["open_0930"])
-        return result
+        return _seal(result)
     if entries_today:
         result["failed_condition"] = 7
         result["reason"] = "%d entry already recorded today" % entries_today
-        return result
+        return _seal(result)
 
     result["pass"] = True
     result["reason"] = "conditions 2-5 and 7 pass"
-    return result
+    return _seal(result)
 
 
 def load_market_clock(data, now_utc, system_clock):
@@ -369,6 +458,11 @@ def run(data_path):
             result["failed_condition"] = 1
             result["pass"] = False
             result["reason"] = "condition 1: %s" % window_note
+            result["side"] = "NONE"
+            result["any_pass"] = False
+            result["short"]["pass"] = False
+            result["short"]["failed_condition"] = 1
+            result["short"]["reason"] = "condition 1: %s" % window_note
         scan["results"].append(result)
     return scan
 
@@ -391,16 +485,18 @@ def format_table(scan):
         "scan %s UTC / %s ET / %s SGT — %s" % (
             scan["now_utc"], scan["now_et"], scan["now_sgt"], scan["window_note"]),
         format_clock(scan),
-        "%-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
-            "TICK", "PASS", "COND", "ORH", "ORL", "WIDTH%", "15M", "CHASE%", "QQQ%", "REASON"),
+        "%-6s %-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
+            "TICK", "SIDE", "COND", "SCOND", "ORH", "ORL", "WIDTH%", "15M", "CHASE%", "QQQ%", "REASON"),
     ]
     for row in scan["results"]:
         def num(value, spec):
             return "-" if value is None else format(value, spec)
-        lines.append("%-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
+        short = row.get("short") or {}
+        lines.append("%-6s %-6s %-5s %-5s %8s %8s %8s %8s %8s %8s  %s" % (
             row["ticker"],
-            "PASS" if row["pass"] else "FAIL",
+            row.get("side", "NONE"),
             row["failed_condition"] if row["failed_condition"] is not None else "-",
+            short.get("failed_condition") if short.get("failed_condition") is not None else "-",
             num(row["or_high"], ".2f"),
             num(row["or_low"], ".2f"),
             num(row["or_width_pct"], ".3f"),
@@ -410,7 +506,9 @@ def format_table(scan):
             row["reason"] or "",
         ))
     passed = [row["ticker"] for row in scan["results"] if row["pass"]]
+    short_passed = [row["ticker"] for row in scan["results"] if (row.get("short") or {}).get("pass")]
     lines.append("PASSED: %s" % (",".join(passed) if passed else "none"))
+    lines.append("SHORT PASSED: %s" % (",".join(short_passed) if short_passed else "none"))
     return "\n".join(lines)
 
 

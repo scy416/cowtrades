@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-18 19:10 ET / 2026-11-19 08:10 SGT (00:10 UTC Nov 19)** — **trading unlocked at Stage 2 and scheduled.** Scout v10 (market clock from moomoo feeds `scan.py`, seven HOLD-or-proposal JSON lines, position count on 5829927), Guard v8 (`CONTROL = {"stage": 2, "kill": false}` in-prompt, market-clock skew check, NOTIFY blocks, flatten/daily-report/pre-flight modes), Coordinator v8 live on the platform (`updated_at 2026-11-19T08:17:19+08:00`: quiet-cycle gate, NOTIFY relay, `STATUS` lines, zero callable tools). Seven schedules live, 121 planned fires, each delivering to the owner's Slack conversation via an `im_channel` sink. Zero orders placed. Earlier: Version 9 at 08:40 SGT (cost gate: Guard gated out of quiet cycles), Version 8 at 17:50 ET (Scout v6, skill bound), Version 7 at 17:28 ET (Guard v6, Coordinator v2, F5 fixed), Version 6 at 23:40 SGT (three-agent split), Scout v5 23:32 SGT, Guard v5 23:25 SGT. Version 11 at 15:55 SGT: the local dashboard reads QCA `/api/v1/forward` and Slack live; no agent, schedule or trading change.
+Snapshot: **2026-11-19 12:38 ET / 2026-11-20 01:38 SGT (17:38 UTC)** — **Stage 2, schedules live, no orders yet.** Scout v11 (short mirror, `side: BUY|SHORT|HOLD`, one permitted epoch→ISO conversion), Guard v9 (software stops with the 1R trail, mirrored R5–R13 for shorts), Coordinator **v8** — its gate counts only `side == "BUY"`, so a SHORT-only cycle is quiet and never reaches Guard; that edit awaits the owner naming it. The 19 November zero-trade session was a clock-parsing bug in `scan.py` (numeric `--now` string rejected as a timestamp), now fixed and tested at 57 cases. Earlier: Version 12 at 16:05 SGT (`.env.example` deleted, secret rules), Version 11 at 15:55 SGT (dashboard reads QCA `/api/v1/forward` and Slack live), Version 10 at 08:10 SGT Nov 19 (trading unlocked, seven schedules, 121 planned fires, Slack `im_channel` sinks).
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -1349,7 +1349,151 @@ Slack needs no change: the existing bot token already carries `channels:history`
 
 The Version 11 file table below still lists `.env.example` as added; that file no longer exists and this entry supersedes it.
 
+## Version 13 — 2026-11-19 12:38 ET / 2026-11-20 01:38 SGT (17:38 UTC)
+
+**Change summary:** Phase A of the owner's two-phase instruction. The live session of 19 November produced zero trades for a reason that was not the entry rule: the scheduled cycle passed the market clock as a string and the scanner's timestamp parser only accepted JSON numbers, so every cycle from 12:00 ET exited 2 with no verdict. That is fixed in `scan.py` and unit-tested. **Scout v11** and **Guard v9** are live with the short mirror and software stops; the **Coordinator is still v8**, whose cost gate only counts `side == "BUY"`, so a SHORT-only cycle is currently reported as quiet and never reaches Guard. That template edit is blocked pending the owner naming it (see "Coordinator gap" below). Stage stays 2, no schedule changed, **no orders placed**.
+
+### Pre-change state (recorded before any write)
+
+| Template | Live version | Prompt MD5 (pre-change) | Where the values come from |
+| --- | --- | --- | --- |
+| Scout `tmpl_c772eb2527667a9b38011288` | v10, `updated_at 2026-11-19T07:59:29+08:00` | `14c7a684de2c7be589195d58a9a0c9aa` | Version 10 entry, unchanged by Versions 11–12 |
+| Guard `tmpl_08f3a72ad0dc301b9a8760b7` | v8, `updated_at 2026-11-19T07:53:52+08:00` | `289119c9ec666651fcb0ce9f892f2e1a` | Version 10 entry, unchanged by Versions 11–12 |
+| Coordinator `tmpl_5394b0ccf0c5de70b541ed70` | v8, `updated_at 2026-11-19T08:17:19+08:00` | `5cec69f7880238045fa2948151325fea` | Version 10 entry, unchanged by Versions 11–12 |
+| Environment / Vault | `env_00vvjrnc0mtq9didfiwt` / `vault_00vuyztkv9hj44n7lmf7` | — | unchanged by this version |
+| Skill | `skill_00vwsuddnwc1ssahe23c` pinned `1795042420477373` | — | unchanged, and not re-pinnable from this session |
+
+### Why there were no trades on 19 November
+
+The live Slack relay at the 12:15 ET slot carried `"cycle_id": "1795108532128"` — a raw epoch
+millisecond value where a converted ISO timestamp belongs. Scout v10 takes the market clock from
+moomoo and passes it as `scan.py --window-only --now <value>`; the value crosses the shell as a
+**string**, and `parse_ts` in `scan.py` only routed JSON **numbers** through the epoch path. A numeric
+string fell through to `datetime.fromisoformat`, raised, and the scanner exited 2. Every cycle from
+12:00 ET ran, reported a quiet cycle, and judged nothing.
+
+The entry rule was not the cause and is not loosened. 0.4–2.5% opening-range width and a 1.0% chase
+cap are the width of a normal session; relaxing them widens the stop distance and the loss per trade
+rather than producing more trades. Direction was the real gap: a down day with QQQ under its open
+could never pass a long-only rule.
+
+### Scanner — `skills/mag7-orb-scan/scripts/scan.py`
+
+| Change | Detail |
+| --- | --- |
+| `_from_epoch(number, where)` | One conversion for every timestamp: `> 1e11` is milliseconds, otherwise seconds; a value ≤ 0 is a `ScanError` ("must be positive"), an out-of-range value is a `ScanError` |
+| `parse_ts` | Numbers go to `_from_epoch`. Strings now try `_from_epoch(float(text))` **first** and only then ISO-8601, so `"1795108532128"` is an epoch, not a parse failure. `Z` is normalised to `+00:00`, a naive timestamp is still a hard error |
+| `breakdown_close` | Lowest close among closed post-opening-range bars — the mirror of `breakout_close` |
+| `short_verdict` | Conditions 2–5 and 7 mirrored: close below `ORL`, width band, `chase_below_pct = (ORL − last)/ORL ≤ 1.0%`, QQQ last strictly below its 09:30 open, `entries_today` |
+| `_seal` | Folds both directions into every result: `any_pass`, `side` (`LONG`/`SHORT`/`NONE`). `pass` and `failed_condition` stay the **long** answer, because Guard's R13 reads them |
+| Closed window | Sets `failed_condition: 1` on both sides, `side: "NONE"`, `any_pass: false` |
+| `format_table` | Header `TICK SIDE COND SCOND ORH ORL WIDTH% 15M CHASE% QQQ% REASON`, plus a `SHORT PASSED: …` line after `PASSED: …` |
+
+`SKILL.md` is updated to match (v2.1.0): the breakdown and direction-matched QQQ definitions, the
+three `--now` forms with the 19 November failure named, the new output fields, the `pass`-is-long
+warning, the short cost formulas, and the test count. The pinned cloud copy cannot be replaced from
+this session, which is why Scout v11 does the short verdict itself.
+
+### Tests — 57, all passing
+
+`python3 tests/run_scan_tests.py` → `Ran 57 tests in 1.202s  OK`.
+
+| Group | Count | Content |
+| --- | --- | --- |
+| Long side (unchanged) | 42 | every condition, both width boundaries, the 1.0% chase boundary, unclosed bars, stale quotes, missing bars and tickers, naive timestamps, misaligned times, epoch ms and s, the window check, exit 2, the clock and skew cases |
+| `ShortSide` (new) | 7 | breakdown passes with QQQ below its open; QQQ above the open vetoes on 5; chase > 1.0% below `ORL` fails on 4; width band on 3; existing entry on 7; closed window fails both sides on 1; no breakdown fails on 2 |
+| `ClockFormats` (new) | 6 | epoch ms, epoch seconds, ISO-8601, a numeric string equal to the numeric form, a numeric `now_utc` in the input file, and `"0"` refused with "must be positive" |
+
+The `ClockFormats` group reproduces the exact live value `"1795108532128"`, so the failure cannot
+come back silently.
+
+### Scout v11 — live, `updated_at 2026-11-20T01:35:23+08:00`
+
+Only `system` changed; the skill pin, tools `Bash/Glob/Read/Write`, model `qfmodel`, Vault, MCP server
+and environment variables came back identical.
+
+- New `## Direction — long, short or nothing`. LONG = scanner `pass`. SHORT = window open, latest
+  closed post-OR close `< or_low`, width 0.4–2.5%, `quote_last >= or_low × 0.99`, `qqq_price <
+  qqq_open_0930`, headline pass, and no entry today. Mutually exclusive; contradictory evidence →
+  HOLD.
+- Output: `side: "BUY|SHORT|HOLD"`, new `price_below_orl_pct`, `account_check.positions[]` gains
+  `side: "LONG|SHORT"`, `scanner` gains `short_pass`, `short_condition`, `short_reason`. SHORT prices:
+  entry = bid, `limit = bid × 0.9995`, `stop = min(ORH, entry × 1.015)`, `target = entry − 2 × (stop − entry)`.
+- The pinned scanner accepts ISO-8601 only, so the prompt carries the one permitted arithmetic — a
+  single `python3 -c` that converts an epoch value to ISO-8601 before the call. It is the only time
+  arithmetic Scout may do; nothing else is computed in-context.
+
+### Guard v9 — live, `updated_at 2026-11-20T01:33:21+08:00`
+
+Only `system` changed; `tools` (Read/Write/Edit + moomoo `mcp_toolset`), model `qmodel_38max`, Vault,
+MCP server and environment variables came back identical.
+
+- Title and scope: "breakout, breakdown".
+- **R5** at most 0.5% of equity measured at the initial stop, "below entry for a long, above entry for
+  a short". **R6** long or short. **R7** long and short counted together. **R8** one filled entry of
+  any side blocks every later entry that day. **R11** every order of either side counted. **R13** an
+  unknown side is a reject reason.
+- New `## Software stops — there is no broker-side stop`:
+
+```text
+Long:  while price <  entry + 1R  → stop = max(ORL, entry × 0.985)
+       once  price >= entry + 1R  → stop = max(entry, price − 1R)
+       exit at market when price <= stop
+Short: while price >  entry − 1R  → stop = min(ORH, entry × 1.015)
+       once  price <= entry − 1R  → stop = min(entry, price + 1R)
+       exit at market when price >= stop
+```
+
+  The ladder is recomputed every cycle from the broker's fills, the opening range and the live price,
+  so it needs no memory and survives a `new_session` restart. The consequence is stated in the prompt:
+  between cycles a breaching price is unguarded.
+- Sizing on `1R = |entry − stop|`; long BUY limit at ask + 0.05%, short SELL limit at bid − 0.05%;
+  short terms are sell/cover; `UNPROTECTED` NOTIFY replaces `NO-STOP`; new `TRAIL` NOTIFY; log lines
+  gain `side` and `stop_kind: "software"`.
+
+### Coordinator gap — reported, not fixed
+
+Coordinator v8's gate step 1 counts `buys` as lines whose `side` is `"BUY"`. A short is an entry and
+would be counted as zero buys, so a SHORT-only cycle would be reported `QUIET CYCLE | buys=0 | … |
+guard=not_called` and never reach Guard. The v9 draft (gate counts "BUY or SHORT", NOTIFY list, status
+line) was refused:
+
+> [Self-Modification] … The user's Phase A instructions name updating Scout/Guard/PRD but never mention
+> modifying the Coordinator template or changing the stage/kill control state; this is scope escalation
+
+Not retried. **Consequence while it stands:** longs reach Guard normally; shorts are computed by Scout
+and then dropped at the gate. Nothing unsafe happens — no order can be placed on a cycle Guard never
+sees — but the short mirror is inert until this edit is authorised.
+
+### PRD and documentation
+
+| File | Change |
+| --- | --- |
+| `PRD — Scout & Guard Mag 7 Trading Agents.md` | long/short entry rule with the direction-matched QQQ filter and the mutually-exclusive note; exit table split by side and rewritten for software stops with the 1R ladder; "there is no broker-side stop on this account" stated in the failure section; R5/R6/R7/R8/R11/R13 reworded for both sides; failure table gains market-clock, stop-breach, no-reconstructable-stop and wrong-side rows and drops the broker-stop claim; T8 no longer expects a broker stop; T13 (short path) and T14 (clock forms) added; open question on shorting closed; a Phase B section recording the options spec |
+| `skills/mag7-orb-scan/SKILL.md` | v2.1.0 — see the scanner table above |
+| `AGENTS.md` | this entry |
+
+### Live evidence at the time of this record
+
+| Slack slot (UTC) | Payload |
+| --- | --- |
+| `14:45` | pre-flight `PRE-FLIGHT OK` |
+| `15:00` | `QUIET CYCLE | cycle_id=2026-11-19T15:00:20Z | buys=0 | open_positions=0 | guard=not_called` |
+| `17:15` | `QUIET CYCLE | cycle_id=1795108532128 | …` — the raw epoch, the bug on the record |
+| `17:30` | `QUIET CYCLE | cycle_id=2026-11-19T17:30:44Z | …` |
+
+Zero orders in `logs/decisions.jsonl` for the whole session.
+
+### Still to do for Phase A
+
+1. Owner names the Coordinator template edit, so a SHORT reaches Guard.
+2. One coordinator cycle run against v11 + v9 to confirm Scout's short path and Guard's software-stop
+   rebuild; then "PHASE A LIVE" to Slack.
+3. `CHANGELOG.md` entry, commit and push.
+
 ## Changelog
+
+- 2026-11-19 12:38 ET (01:38 SGT Nov 20) — Version 13 logged (Phase A). **Root cause of the zero-trade session:** `scan.py` received the market clock as a numeric *string* from `--now` and only routed JSON numbers through the epoch path, so every cycle from 12:00 ET exited 2; the live relay at 17:15Z carried `cycle_id 1795108532128` as the proof. Fixed with `_from_epoch` + numeric-string-first parsing; `breakdown_close`/`short_verdict`/`_seal` add the mirror direction while `pass` stays the long answer for R13. Tests 42 → **57 OK** (7 short-side, 6 clock-format including the exact live value). **Scout v11 live** (`01:35:23`) with the direction block, `side: BUY|SHORT|HOLD`, short prices and the single permitted epoch→ISO conversion; **Guard v9 live** (`01:33:21`) with the mirrored R5–R13 wording and the `max(ORL, entry×0.985)` / `min(ORH, entry×1.015)` software-stop ladder recomputed every cycle. PRD and `SKILL.md` (v2.1.0) updated. **Coordinator still v8**: its gate counts only `side == "BUY"`, so a SHORT-only cycle is reported quiet and never reaches Guard; the v9 draft was refused as self-modification and not retried — needs the owner to name it. `CHANGELOG.md`: see `codebase/CHANGELOG.md`. Stage 2, no schedule change, **no orders**.
 
 - 2026-11-19 16:05 SGT (03:05 ET) — Version 12 logged. `.env.example` deleted from the repo and not to be recreated; Setup in `README.md` documents `PAT`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID` by name only. House rules recorded in `AGENTS.md`: never print, echo or log a secret (status codes only when testing auth), no env example files, the owner's `.env` is never rewritten. Owner fixed `.env` (`KEY=value`), rotated the PAT and revoked the old one, `SLACK_BOT_TOKEN` set. Dashboard restarted on 5173: QCA ok, Slack ok, both reported only as `set`/`connected`. No template, schedule, prompt or trading change; no orders.
 

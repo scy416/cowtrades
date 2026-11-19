@@ -433,5 +433,131 @@ class CommandLine(BaseCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def short_block(or_high=232.40, or_low=230.05, breakdown_close=229.00, last=229.20):
+    """The mirror fixture: the third bar closes below the opening-range low."""
+    return {
+        "quote": {"last": last, "bid": round(last - 0.01, 2), "ask": round(last + 0.01, 2),
+                  "ts": "2026-11-19T15:19:50Z"},
+        "bars_15m": [
+            bar(OR_1_END, or_low + 0.10, or_high, or_low, or_low + 0.80),
+            bar(OR_2_END, or_low + 0.80, or_high - 0.05, or_low + 0.30, or_high - 0.20),
+            bar(BREAKOUT_END, or_high - 0.20, or_high - 0.10, breakdown_close - 0.20, breakdown_close),
+        ],
+    }
+
+
+def short_payload(qqq_last=658.00, qqq_open=659.40):
+    data = payload()
+    data["tickers"][scan.FILTER]["quote"]["last"] = qqq_last
+    data["tickers"][scan.FILTER]["open_0930"] = qqq_open
+    for symbol in scan.MAG7:
+        data["tickers"][symbol] = short_block()
+    return data
+
+
+class ShortSide(BaseCase):
+    """The mirror rule: a breakdown below the opening-range low."""
+
+    def test_breakdown_passes_below_qqq_open(self):
+        row = run_scan(short_payload())["AAPL"]
+        self.assertTrue(row["short"]["pass"], row["short"]["reason"])
+        self.assertIsNone(row["short"]["failed_condition"])
+        self.assertEqual(row["side"], "SHORT")
+        self.assertTrue(row["any_pass"])
+        self.assertFalse(row["pass"])  # the long side still fails
+        self.assertAlmostEqual(row["short"]["breakdown_close"], 229.00, places=6)
+        self.assertAlmostEqual(row["short"]["or_low"], 230.05, places=6)
+
+    def test_qqq_above_open_vetoes_the_short(self):
+        row = run_scan(short_payload(qqq_last=660.10))["AAPL"]
+        self.assertFalse(row["short"]["pass"])
+        self.assertEqual(row["short"]["failed_condition"], 5)
+        self.assertEqual(row["side"], "NONE")
+        self.assertFalse(row["any_pass"])
+
+    def test_chase_more_than_one_percent_below_orl_is_refused(self):
+        data = short_payload()
+        for symbol in scan.MAG7:
+            data["tickers"][symbol] = short_block(breakdown_close=226.50, last=227.00)
+        row = run_scan(data)["AAPL"]
+        self.assertFalse(row["short"]["pass"])
+        self.assertEqual(row["short"]["failed_condition"], 4)
+        self.assertGreater(row["short"]["chase_below_pct"], 1.0)
+
+    def test_width_outside_band_vetoes_the_short(self):
+        data = short_payload()
+        for symbol in scan.MAG7:
+            data["tickers"][symbol] = short_block(or_high=232.40, or_low=225.00, breakdown_close=224.00, last=224.50)
+        row = run_scan(data)["AAPL"]
+        self.assertEqual(row["short"]["failed_condition"], 3)
+
+    def test_already_entered_today_vetoes_the_short(self):
+        data = short_payload()
+        data["entries_today"] = {"AAPL": 1}
+        row = run_scan(data)["AAPL"]
+        self.assertEqual(row["short"]["failed_condition"], 7)
+
+    def test_outside_window_closes_both_sides(self):
+        data = short_payload()
+        data["now_utc"] = "2026-11-19T21:30:00Z"
+        row = run_scan(data)["AAPL"]
+        self.assertEqual(row["failed_condition"], 1)
+        self.assertEqual(row["short"]["failed_condition"], 1)
+        self.assertEqual(row["side"], "NONE")
+        self.assertFalse(row["any_pass"])
+
+    def test_no_breakdown_means_the_short_fails_on_two(self):
+        row = run_scan(payload())["AAPL"]
+        self.assertFalse(row["short"]["pass"])
+        self.assertEqual(row["short"]["failed_condition"], 2)
+
+
+class ClockFormats(BaseCase):
+    """--now must accept epoch milliseconds, epoch seconds and ISO-8601."""
+
+    def _window_only(self, now):
+        return subprocess.run([sys.executable, SCAN_PATH, "--window-only", "--now", now],
+                              capture_output=True, text=True)
+
+    def test_epoch_milliseconds_accepted(self):
+        ms = str(int(scan.parse_ts(NOW, "test").timestamp() * 1000))
+        self.assertTrue(ms.isdigit() and len(ms) == 13)
+        out = self._window_only(ms)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("OPEN"), out.stdout)
+        self.assertIn("2026-11-19T15:20:00Z", out.stdout)
+
+    def test_epoch_seconds_accepted(self):
+        seconds = str(int(scan.parse_ts(NOW, "test").timestamp()))
+        out = self._window_only(seconds)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("2026-11-19T15:20:00Z", out.stdout)
+
+    def test_iso_accepted(self):
+        out = self._window_only(NOW)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("2026-11-19T15:20:00Z", out.stdout)
+
+    def test_numeric_string_is_an_epoch_not_a_clock(self):
+        # The live failure: "1795108532128" arrived on the command line and was
+        # handed to fromisoformat, which raised and shut every cycle down.
+        self.assertEqual(scan.parse_ts("1795108532128", "test"),
+                         scan.parse_ts(1795108532128, "test"))
+        self.assertEqual(scan.parse_ts("1795108532", "test"),
+                         scan.parse_ts(1795108532, "test"))
+
+    def test_numeric_now_utc_in_the_input_file(self):
+        data = payload()
+        data["now_utc"] = int(scan.parse_ts(NOW, "test").timestamp() * 1000)
+        scan_out = run_full(data)
+        self.assertTrue(scan_out["window_open"])
+        self.assertEqual(scan_out["market_clock_utc"], NOW)
+
+    def test_bad_epoch_refuses_to_scan(self):
+        out = self._window_only("0")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("must be positive", out.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

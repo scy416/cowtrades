@@ -1,9 +1,9 @@
 ---
 name: mag7-orb-scan
-description: Deterministic, read-only opening-range breakout scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then applies PRD entry conditions 1-5 and 7 with plain arithmetic and prints pass/fail per ticker with every number it used. Proposes nothing and orders nothing.
+description: Deterministic, read-only opening-range scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then evaluates the PRD entry conditions 1-5 and 7 in both directions — breakout above the opening-range high and breakdown below the opening-range low — with plain arithmetic, and prints pass/fail per ticker and side with every number it used. Proposes nothing and orders nothing.
 allowed-tools: Bash, Read, Write
 metadata:
-  version: 2.0.1
+  version: 2.1.0
   requires:
     mcp_servers:
       - moomoo
@@ -29,10 +29,15 @@ Trade only AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA. QQQ is a filter input and 
 | Bar time | Each 15-minute bar carries its **end** time, matching moomoo's `time_key`. The bar ending 09:45 ET covers 09:30–09:45. |
 | Opening range (OR) | The high and low of the bars ending 09:45 ET and 10:00 ET. `ORH` = the higher of their highs, `ORL` = the lower of their lows. Both must be closed. |
 | OR width | `(ORH - ORL) / ORH`. Pass only 0.4% to 2.5% inclusive. |
-| Breakout | A **closed** 15-minute bar ending after 10:00 ET whose close is strictly above `ORH`. An unclosed bar never counts. |
+| Breakout | A **closed** 15-minute bar ending after 10:00 ET whose close is strictly above `ORH`. An unclosed bar never counts. Drives the long side. |
+| Breakdown | A **closed** 15-minute bar ending after 10:00 ET whose close is strictly below `ORL`. The short-side mirror of a breakout. |
 | Chase | `(last - ORH) / ORH`. Pass only at or below 1.0%. |
-| QQQ filter | QQQ last price strictly above its 09:30 ET opening price. |
+| Chase (short) | `(ORL - last) / ORL`. Pass only at or below 1.0%, i.e. the price is no more than 1.0% **below** `ORL`. |
+| QQQ filter | Direction-matched. Long: QQQ last strictly above its 09:30 ET opening price. Short: QQQ last strictly below it. Equality fails both. |
 | Freshness | Quote timestamp no more than 120 seconds before the scan time. |
+
+The two sides are mirrors and mutually exclusive in practice: a close above `ORH` cannot also be a
+close below `ORL`. The long rule is PRD condition set A, the short rule is condition set B.
 
 ## Entry window (condition 1)
 
@@ -59,7 +64,14 @@ python3 scripts/scan.py --window-only --now <market clock> \
 
 Prints `OPEN …` or `CLOSED …`, then the market clock in UTC/ET/SGT with its source and the skew
 against the sandbox clock. Outside the window, emit HOLD for all seven tickers and stop: no quotes
-are fetched. `--now` also accepts epoch milliseconds.
+are fetched.
+
+`--now` accepts all three forms and does not care that the shell hands it a string: 13-digit epoch
+milliseconds (`1795108532128`), 10-digit epoch seconds (`1795108532`) and ISO-8601 with `Z` or an
+offset (`2026-11-19T15:20:00Z`). A numeric string is converted as an epoch before any ISO parsing is
+attempted, which is what the 2026-11-19 live failure needed: the scheduled cycle passed
+`--now 1795108532128`, the value reached the parser as a string, and every cycle from 12:00 ET exited
+2 with no verdict.
 
 If the market clock cannot be obtained at all, run nothing: emit HOLD for all seven tickers with
 the reason `market clock unavailable`. Never fall back to the sandbox clock.
@@ -98,8 +110,11 @@ python3 scripts/scan.py --input <dir>/scan-input.json --json <dir>/scan-out.json
 - Exit `2` means the input was malformed and the message on stderr names the offending field. That
   is HOLD for the affected tickers, not a reason to repair the file by hand.
 
-The table prints, per ticker: pass/fail, the first failing condition number, `ORH`, `ORL`, width %,
-the latest 10:00+ ET close, the chase %, QQQ's move vs its open, and the reason.
+The table prints a `TICK SIDE COND SCOND ORH ORL WIDTH% 15M CHASE% QQQ% REASON` header and one row
+per ticker: the side that passed (`LONG`, `SHORT` or `NONE`), the first failing long condition, the
+first failing short condition, `ORH`, `ORL`, width %, the latest 10:00+ ET close, the chase %, QQQ's
+move vs its open, and the long-side reason. A `SHORT PASSED: …` line follows the `PASSED: …` line so
+a short entry is visible without reading the JSON.
 
 ## Step 4 — event filter, only for tickers the scan passed
 
@@ -159,14 +174,24 @@ timezone is rejected: ET is never inferred from a bare clock time.
 `system_clock_utc`, `skew_minutes`, `skew_flag`, and one `results` entry per ticker with `pass`,
 `failed_condition`, `reason`, `or_high`, `or_low`, `or_width_pct`, `last_15m_close`,
 `last_15m_end_et`, `quote_last`, `chase_pct`, `qqq_price`, `qqq_open_0930`, `qqq_pct`, `quote_ts`,
-`quote_age_s`, `entries_today`.
+`quote_age_s`, `entries_today`, plus the direction fields `side` (`LONG` / `SHORT` / `NONE`) and
+`any_pass`, and a `short` object: `pass`, `failed_condition`, `reason`, `breakdown_close`,
+`breakdown_end_et`, `quote_last`, `chase_below_pct`, `or_high`, `or_low`, `or_width_pct`,
+`qqq_price`, `qqq_open_0930`, `entries_today`.
+
+`pass` and `failed_condition` remain the **long-side** answer; they are what Guard's R13 reads. The
+short answer is `short.pass` and `short.failed_condition`, and `side` / `any_pass` are the fold of
+the two. Never infer the side from `pass` alone. Both sides report `failed_condition: 1` when the
+window is shut.
 
 Copy `market_clock_utc`, `market_clock_source`, `system_clock_utc`, `skew_minutes` and `skew_flag`
 into every proposal line, so the clock each verdict used is on the record.
 
-Cost fields still belong to Scout: `limit_price` = ask × 1.0005, `stop_price` =
-max(`ORL`, entry × 0.985), `target_price` = entry + 2 × (entry − stop). The scanner does not size
-positions, does not read equity and never touches an order.
+Cost fields still belong to Scout. Long: `limit_price` = ask × 1.0005, `stop_price` =
+max(`ORL`, entry × 0.985), `target_price` = entry + 2 × (entry − stop). Short: entry = bid,
+`limit_price` = bid × 0.9995, `stop_price` = min(`ORH`, entry × 1.015), `target_price` =
+entry − 2 × (stop − entry). The scanner does not size positions, does not read equity and never
+touches an order.
 
 ## Tests
 
@@ -174,9 +199,17 @@ positions, does not read equity and never touches an order.
 python3 tests/run_scan_tests.py
 ```
 
-42 cases: each condition pass and fail, both width boundaries, the 1.0% chase boundary, unclosed
-and time-inferred bars, stale quotes, missing opening-range bars, missing tickers, naive timestamps,
-misaligned bar times, epoch ms and s, the CLI window check and the exit-2 path, and the clock cases:
-in-window, out-of-window, missing market clock, missing or blank clock source, a skewed sandbox
-clock that leaves the verdict with the market clock, a sub-2-minute skew that does not flag, a skew
-past 15 minutes that refuses to scan, and the source/skew line printed by the window gate.
+57 cases. The long side keeps its 42: each condition pass and fail, both width boundaries, the 1.0%
+chase boundary, unclosed and time-inferred bars, stale quotes, missing opening-range bars, missing
+tickers, naive timestamps, misaligned bar times, epoch ms and s, the CLI window check and the exit-2
+path, and the clock cases — in-window, out-of-window, missing market clock, missing or blank clock
+source, a skewed sandbox clock that leaves the verdict with the market clock, a sub-2-minute skew
+that does not flag, a skew past 15 minutes that refuses to scan, and the source/skew line printed by
+the window gate.
+
+The short side adds 7: a breakdown that passes with QQQ below its open, a QQQ-above-open veto on
+condition 5, a chase more than 1.0% below `ORL` refused on 4, the width band on 3, an existing
+entry on 7, a closed window failing both sides on 1, and no breakdown failing on 2.
+
+The clock formats add 6: epoch milliseconds, epoch seconds, ISO-8601, a numeric string equal to the
+numeric form, a numeric `now_utc` inside the input file, and `"0"` refused with "must be positive".
