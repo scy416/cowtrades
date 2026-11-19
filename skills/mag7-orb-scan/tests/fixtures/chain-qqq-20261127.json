@@ -1,0 +1,25 @@
+{
+  "_source": "quote_market_snapshot, one code_list of 16 QQQ 2026-11-27 contracts, 2026-11-19 18:07Z session sess_00vznccq7whkw9cakv57. Values copied verbatim; now_utc is the latest contract quote in the batch (17:51:31Z) and stock_last is the US.QQQ quote at 18:06:44Z. Every contract's ts is its own update_time.",
+  "now_utc": "2026-11-19T17:51:31Z",
+  "underlying": "QQQ",
+  "stock_last": 651.3783,
+  "stock_ts": "2026-11-19T18:06:44Z",
+  "contracts": [
+    {"code": "US.QQQ261127C600000", "expiry": "2026-11-27", "type": "CALL", "strike": 600, "bid": 55.06, "ask": 56.30, "delta": 0.90101713, "open_interest": 25, "iv": 44.66, "ts": 1795109040212},
+    {"code": "US.QQQ261127C605000", "expiry": "2026-11-27", "type": "CALL", "strike": 605, "bid": 50.10, "ask": 50.79, "delta": 0.883285072, "open_interest": 18, "iv": 43.483, "ts": 1795091400000},
+    {"code": "US.QQQ261127C610000", "expiry": "2026-11-27", "type": "CALL", "strike": 610, "bid": 46.16, "ask": 47.13, "delta": 0.862257507, "open_interest": 89, "iv": 42.351, "ts": 1795109082778},
+    {"code": "US.QQQ261127C615000", "expiry": "2026-11-27", "type": "CALL", "strike": 615, "bid": 41.51, "ask": 42.15, "delta": 0.832870722, "open_interest": 165, "iv": 42.107, "ts": 1795104336971},
+    {"code": "US.QQQ261127C620000", "expiry": "2026-11-27", "type": "CALL", "strike": 620, "bid": 37.47, "ask": 38.10, "delta": 0.802409949, "open_interest": 84, "iv": 41.331, "ts": 1795103530161},
+    {"code": "US.QQQ261127C625000", "expiry": "2026-11-27", "type": "CALL", "strike": 625, "bid": 32.81, "ask": 33.66, "delta": 0.76942453, "open_interest": 75, "iv": 40.237, "ts": 1795109744235},
+    {"code": "US.QQQ261127C630000", "expiry": "2026-11-27", "type": "CALL", "strike": 630, "bid": 29.05, "ask": 29.30, "delta": 0.731327486, "open_interest": 72, "iv": 39.257, "ts": 1795107995180},
+    {"code": "US.QQQ261127C635000", "expiry": "2026-11-27", "type": "CALL", "strike": 635, "bid": 25.22, "ask": 25.45, "delta": 0.688162404, "open_interest": 300, "iv": 38.371, "ts": 1795107439467},
+    {"code": "US.QQQ261127P600000", "expiry": "2026-11-27", "type": "PUT", "strike": 600, "bid": 1.89, "ask": 1.96, "delta": -0.101343747, "open_interest": 5416, "iv": 45.136, "ts": 1795110599140},
+    {"code": "US.QQQ261127P605000", "expiry": "2026-11-27", "type": "PUT", "strike": 605, "bid": 2.19, "ask": 2.27, "delta": -0.120394598, "open_interest": 862, "iv": 44.188, "ts": 1795110579065},
+    {"code": "US.QQQ261127P610000", "expiry": "2026-11-27", "type": "PUT", "strike": 610, "bid": 2.78, "ask": 2.87, "delta": -0.142773538, "open_interest": 1296, "iv": 43.276, "ts": 1795110579012},
+    {"code": "US.QQQ261127P615000", "expiry": "2026-11-27", "type": "PUT", "strike": 615, "bid": 3.37, "ask": 3.50, "delta": -0.168902379, "open_interest": 2455, "iv": 42.407, "ts": 1795110674503},
+    {"code": "US.QQQ261127P620000", "expiry": "2026-11-27", "type": "PUT", "strike": 620, "bid": 4.10, "ask": 4.21, "delta": -0.198904363, "open_interest": 2500, "iv": 41.541, "ts": 1795110616523},
+    {"code": "US.QQQ261127P625000", "expiry": "2026-11-27", "type": "PUT", "strike": 625, "bid": 4.82, "ask": 4.95, "delta": -0.232980344, "open_interest": 1756, "iv": 40.662, "ts": 1795110652965},
+    {"code": "US.QQQ261127P630000", "expiry": "2026-11-27", "type": "PUT", "strike": 630, "bid": 5.97, "ask": 6.10, "delta": -0.271567451, "open_interest": 2123, "iv": 39.815, "ts": 1795110691514},
+    {"code": "US.QQQ261127P635000", "expiry": "2026-11-27", "type": "PUT", "strike": 635, "bid": 7.16, "ask": 7.30, "delta": -0.314363693, "open_interest": 2414, "iv": 38.915, "ts": 1795110570445}
+  ]
+}

@@ -6,7 +6,7 @@ Nov 18, 2026 · @LawnMower272
 
 Two Qoder Cloud Agents trade only the Magnificent 7 in the competition paper account, using one simple rule: the first clean break of the opening range, in either direction. **Scout** finds and proposes trades. **Guard** checks every proposal against fixed rules, places the order and manages the exit. Nothing reaches the broker without passing Guard.
 
-- **Scope:** v1 baseline plus the short mirror. Long and short, cash only (no margin), regular US hours only, flat by the close every day. Long options (calls and puts) are Phase B, described at the end of this document.
+- **Scope:** v1 baseline plus the short mirror, plus long single-leg calls and puts. Long and short stock, long options, cash only (no margin), regular US hours only, flat by the close every day, and no option ever held overnight. Options are live as of Version 15 and described at the end of this document.
 - **Runs in:** Qoder Cloud Agents, Forward Mode, Moomoo MCP through a Vault, one schedule every 15 minutes.
 - **Trading days left:** Nov 18, 19, 20, 23, 24, 25 and a half day on Nov 27. Nov 26 is closed.
 - **Deadline:** submission Mon Nov 30, 23:59 SGT.
@@ -239,34 +239,66 @@ One line per decision, rejections included, appended to `decisions.jsonl` in the
 - [ ] Slack for approvals and alerts, or approve inside the QCA chat?
 - [ ] Which models for Scout and Guard? A cheaper model for Guard saves credits, since its checks are fixed.
 
-## Phase B — long options (planned, not live)
+## Phase B — long options (live as of Version 15, 2026-11-20)
 
-Not in force yet. Recorded here so the rules are fixed before any code is written.
+In force. Scout v12 proposes it, Guard v10 enforces it. One long single-leg US listed call or put is
+an alternative to the stock entry, never an addition to it.
 
-**Signal.** The same opening-range break. An up breakout with QQQ above its open → BUY CALL; a down
-breakdown with QQQ below its open → BUY PUT. The stock rule and the option rule are alternatives, not
-additions: one entry per underlying per day.
+**Signal.** The same opening-range break, with the QQQ filter matched to the direction. An up breakout
+with QQQ above its 09:30 open → `CALL`; a down breakdown with QQQ below its 09:30 open → `PUT`. The
+stock rule and the option rule are alternatives: one entry per underlying per day, one instrument,
+one direction.
 
-**Contract selection.** Nearest weekly expiry with at least 5 calendar days left; delta closest to
-0.50 inside 0.40–0.60; bid-ask spread at most 5% of the mid; open interest at least 500. If no
-contract qualifies, trade the stock instead.
+**Contract selection** (deterministic; `skills/mag7-orb-scan/scripts/select_option.py`, and the same
+five steps restated in Scout's prompt because the pinned cloud skill cannot be re-uploaded).
+1. Nearest expiry at least 5 calendar days out (`option_expiry_date_distance` ≥ 5).
+2. Delta closest to 0.50 inside 0.40–0.60, magnitude for puts (put deltas are negative), taken from
+   the chain — never derived.
+3. Standard contract, multiplier 100, one contract.
+4. Bid-ask spread at most 5% of the mid (`(ask − bid) ÷ ((ask + bid) ÷ 2) × 100 ≤ 5.0`).
+5. Open interest at least 500, and the contract quote no more than 120 s older than the stock
+   snapshot.
+If no strike qualifies, trade the stock instead — Scout decides that before emitting, Guard never
+substitutes one for the other.
 
-**Size.** At most $1,000 premium per trade, which is also the maximum loss. If one contract costs more
-than $1,000, step to the next strike out while delta stays at or above 0.35; if that also fails, trade
-the stock.
+**Size.** At most $1,000 premium per trade (1.0% of the $100k equity), which is also the maximum loss.
+If one contract costs more, step exactly one strike further out while |delta| stays at or above 0.35
+and is strictly lower; if that also fails, trade the stock. Contracts is always 1 — never a fractional
+or larger size to fit a cap.
 
-**Entry.** A limit at mid + 25% of the spread. Cancel at the next cycle if unfilled.
+**Entry.** Limit = mid + 0.25 × (ask − bid), to 2 decimals; premium = limit × 100. Cancel at the next
+cycle if unfilled — the option entry is never chased.
 
-**Exits, whichever comes first.** Resting sell limit at +60% of premium; software stop at −40%; exit
-if the stock closes back inside its opening range; always sell by 15:45 ET (12:45 ET on Nov 27).
-Never hold an option overnight.
+**Exits, whichever comes first.**
+- Resting sell limit at 1.60 × the premium actually paid (+60%).
+- Software stop at 0.60 × the premium actually paid (−40%), checked every cycle. There is no
+  broker-side stop on this account, for options or for stock.
+- Opening-range exit: a call is sold when the underlying falls back to or below the opening-range
+  high; a put when it rises back to or above the opening-range low.
+- Time: sold at market by 15:45 ET (12:45 ET on Nov 27). Never held overnight, never exercised.
 
-**Limits.** At most 2 option positions; at most $2,000 total premium at risk; the −1.5% daily loss
-limit is unchanged; the 25%-of-equity cap continues to apply to stock positions.
+**Limits.** At most 2 option positions and at most $2,000 of option premium open at once; at most 3
+open positions in total with stocks counted together and total exposure at 100% of equity (no
+margin); the −1.5% daily loss limit counts option P&L; the 25%-of-equity cap continues to apply to
+stock positions only, because the option's whole cost is its premium.
 
-**Rule changes this needs in Guard.** R1 covers the Mag 7 underlyings and their options; R5 measures
-option risk as the premium paid; R6 and R7 count premium; R11 counts option orders.
+**Rule changes in Guard (R1, R5, R6, R7, R11, R13).** R1 covers the seven underlyings and refuses any
+option on anything else, QQQ included. R5 measures option risk as the premium paid — at most 1.0% of
+equity and never more than $1,000 — with no stop distance involved. R6 counts the premium in full at
+its dollar cost. R7 adds the 2-position and $2,000-premium ceilings to the existing 3-position and
+100%-exposure ones, stocks and options counted together. R8 makes a filled call or put block its
+underlying for the rest of the day. R11 counts every option order, exits included. R13 requires a
+complete `option` object on a `CALL`/`PUT` line and rejects a `side` that disagrees with it. Guard
+recomputes every option number itself (checks O1–O10) and rejects on any disagreement with Scout
+rather than correcting it.
 
-**Tests before it goes live.** Scanner unit tests for both directions, option contract-selection tests
-against real chain data from the MCP, and one fake-proposal Guard test per instrument, with a test
-flag that blocks the order from being placed.
+**Verification before go-live (done).** Scanner unit tests for both directions — 57 passing. Option
+contract-selection tests against real chain data captured from `quote_market_snapshot` — 34 passing.
+One fake-proposal Guard test per instrument — BUY, SHORT, CALL and PUT evaluated on a live Stage 2
+template with a `TEST = {"no_orders": true}` flag, 0 orders placed, 0 suppressed. Evidence in
+`tests/results-2026-11-20.md`.
+
+**The TEST flag.** Guard carries `TEST = {"no_orders": <bool>}` in its prompt. `true` is a rehearsal:
+every proposal is evaluated and logged and nothing is placed, modified or cancelled. It sits beside
+`CONTROL`, is read again at the moment of every order, and only a human edit changes it. It is a test
+device, not the kill switch: the kill switch remains `CONTROL.kill` plus pausing the schedules.

@@ -1,0 +1,33 @@
+{
+  "_source": "quote_market_snapshot, one code_list of 24 NVDA 2026-11-27 contracts, 2026-11-19 18:13Z session sess_00vznzoxgbnk0d691erg. Values copied verbatim; now_utc is the latest contract quote in the batch (17:57:13Z), stock_last is US.NVDA at 18:11:56Z. Every contract's ts is its own update_time. This chain is the real passing case: the 150 call and the 150 put both sit inside the delta band with real open interest and a tight spread.",
+  "now_utc": "2026-11-19T17:57:13Z",
+  "underlying": "NVDA",
+  "stock_last": 148.32,
+  "stock_ts": "2026-11-19T18:11:56Z",
+  "contracts": [
+    {"code": "US.NVDA261127C143000", "expiry": "2026-11-27", "type": "CALL", "strike": 143.0, "bid": 8.85, "ask": 9.30, "delta": 0.677730679, "open_interest": 0, "iv": 62.274, "ts": 1795110185679},
+    {"code": "US.NVDA261127C144000", "expiry": "2026-11-27", "type": "CALL", "strike": 144.0, "bid": 8.30, "ask": 8.45, "delta": 0.650085331, "open_interest": 0, "iv": 62.326, "ts": 1795109972964},
+    {"code": "US.NVDA261127C145000", "expiry": "2026-11-27", "type": "CALL", "strike": 145.0, "bid": 7.55, "ask": 7.65, "delta": 0.622735179, "open_interest": 921, "iv": 61.731, "ts": 1795110757524},
+    {"code": "US.NVDA261127C146000", "expiry": "2026-11-27", "type": "CALL", "strike": 146.0, "bid": 7.00, "ask": 7.10, "delta": 0.594434983, "open_interest": 122, "iv": 61.113, "ts": 1795110647343},
+    {"code": "US.NVDA261127C147000", "expiry": "2026-11-27", "type": "CALL", "strike": 147.0, "bid": 6.40, "ask": 6.45, "delta": 0.565265621, "open_interest": 147, "iv": 60.461, "ts": 1795110820151},
+    {"code": "US.NVDA261127C148000", "expiry": "2026-11-27", "type": "CALL", "strike": 148.0, "bid": 5.80, "ask": 5.90, "delta": 0.535302007, "open_interest": 328, "iv": 59.479, "ts": 1795110982862},
+    {"code": "US.NVDA261127C149000", "expiry": "2026-11-27", "type": "CALL", "strike": 149.0, "bid": 5.20, "ask": 5.30, "delta": 0.504756112, "open_interest": 150, "iv": 59.302, "ts": 1795111019079},
+    {"code": "US.NVDA261127C150000", "expiry": "2026-11-27", "type": "CALL", "strike": 150.0, "bid": 4.75, "ask": 4.80, "delta": 0.47384804, "open_interest": 2101, "iv": 58.779, "ts": 1795110926831},
+    {"code": "US.NVDA261127C152500", "expiry": "2026-11-27", "type": "CALL", "strike": 152.5, "bid": 3.55, "ask": 3.65, "delta": 0.396597815, "open_interest": 1782, "iv": 57.656, "ts": 1795110942581},
+    {"code": "US.NVDA261127C155000", "expiry": "2026-11-27", "type": "CALL", "strike": 155.0, "bid": 2.61, "ask": 2.65, "delta": 0.321167965, "open_interest": 4186, "iv": 56.415, "ts": 1795111029380},
+    {"code": "US.NVDA261127C157500", "expiry": "2026-11-27", "type": "CALL", "strike": 157.5, "bid": 1.89, "ask": 1.92, "delta": 0.25379779, "open_interest": 17684, "iv": 55.914, "ts": 1795111002247},
+    {"code": "US.NVDA261127C160000", "expiry": "2026-11-27", "type": "CALL", "strike": 160.0, "bid": 1.36, "ask": 1.38, "delta": 0.194665607, "open_interest": 13010, "iv": 55.437, "ts": 1795111016021},
+    {"code": "US.NVDA261127P143000", "expiry": "2026-11-27", "type": "PUT", "strike": 143.0, "bid": 2.50, "ask": 2.55, "delta": -0.31503121, "open_interest": 0, "iv": 58.959, "ts": 1795110896395},
+    {"code": "US.NVDA261127P144000", "expiry": "2026-11-27", "type": "PUT", "strike": 144.0, "bid": 2.81, "ask": 2.85, "delta": -0.343286241, "open_interest": 0, "iv": 58.634, "ts": 1795110800586},
+    {"code": "US.NVDA261127P145000", "expiry": "2026-11-27", "type": "PUT", "strike": 145.0, "bid": 3.15, "ask": 3.20, "delta": -0.37183938, "open_interest": 12524, "iv": 57.845, "ts": 1795111012938},
+    {"code": "US.NVDA261127P146000", "expiry": "2026-11-27", "type": "PUT", "strike": 146.0, "bid": 3.45, "ask": 3.55, "delta": -0.402004836, "open_interest": 613, "iv": 57.316, "ts": 1795110990634},
+    {"code": "US.NVDA261127P147000", "expiry": "2026-11-27", "type": "PUT", "strike": 147.0, "bid": 3.85, "ask": 3.95, "delta": -0.433092795, "open_interest": 2905, "iv": 56.73, "ts": 1795110962745},
+    {"code": "US.NVDA261127P148000", "expiry": "2026-11-27", "type": "PUT", "strike": 148.0, "bid": 4.30, "ask": 4.35, "delta": -0.465050476, "open_interest": 792, "iv": 56.363, "ts": 1795110930690},
+    {"code": "US.NVDA261127P149000", "expiry": "2026-11-27", "type": "PUT", "strike": 149.0, "bid": 4.70, "ask": 4.80, "delta": -0.497644537, "open_interest": 240, "iv": 55.633, "ts": 1795110962745},
+    {"code": "US.NVDA261127P150000", "expiry": "2026-11-27", "type": "PUT", "strike": 150.0, "bid": 5.20, "ask": 5.25, "delta": -0.530672732, "open_interest": 7398, "iv": 55.105, "ts": 1795111022332},
+    {"code": "US.NVDA261127P152500", "expiry": "2026-11-27", "type": "PUT", "strike": 152.5, "bid": 6.55, "ask": 6.65, "delta": -0.613505632, "open_interest": 1765, "iv": 53.857, "ts": 1795111032808},
+    {"code": "US.NVDA261127P155000", "expiry": "2026-11-27", "type": "PUT", "strike": 155.0, "bid": 8.15, "ask": 8.30, "delta": -0.692845566, "open_interest": 5227, "iv": 52.88, "ts": 1795110973174},
+    {"code": "US.NVDA261127P157500", "expiry": "2026-11-27", "type": "PUT", "strike": 157.5, "bid": 9.80, "ask": 10.10, "delta": -0.761529333, "open_interest": 747, "iv": 52.79, "ts": 1795110550514},
+    {"code": "US.NVDA261127P160000", "expiry": "2026-11-27", "type": "PUT", "strike": 160.0, "bid": 11.75, "ask": 12.10, "delta": -0.827352159, "open_interest": 8736, "iv": 51.353, "ts": 1795110959200}
+  ]
+}

@@ -1,9 +1,9 @@
 ---
 name: mag7-orb-scan
-description: Deterministic, read-only opening-range scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then evaluates the PRD entry conditions 1-5 and 7 in both directions — breakout above the opening-range high and breakdown below the opening-range low — with plain arithmetic, and prints pass/fail per ticker and side with every number it used. Proposes nothing and orders nothing.
+description: Deterministic, read-only opening-range scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then evaluates the PRD entry conditions 1-5 and 7 in both directions — breakout above the opening-range high and breakdown below the opening-range low — with plain arithmetic, and prints pass/fail per ticker and side with every number it used. Includes a second script that picks one long call or long put contract from a chain snapshot by expiry, delta, open interest, spread and a premium cap. Proposes nothing and orders nothing.
 allowed-tools: Bash, Read, Write
 metadata:
-  version: 2.1.0
+  version: 2.2.0
   requires:
     mcp_servers:
       - moomoo
@@ -193,6 +193,79 @@ max(`ORL`, entry × 0.985), `target_price` = entry + 2 × (entry − stop). Shor
 entry − 2 × (stop − entry). The scanner does not size positions, does not read equity and never
 touches an order.
 
+## Step 5 — option selection, only for a ticker that passed a side
+
+A long side that passes may be expressed as one long call; a short side that passes may be expressed
+as one long put. It is an alternative to the stock entry, never an addition, and when no contract
+passes the entry is the stock. `scripts/select_option.py` makes that choice deterministic.
+
+```bash
+python3 scripts/select_option.py --input scan-opt-in.json --json scan-opt-out.json
+```
+
+Standard-library Python, no network, no credentials, no order path. Exit 0 means it ran (whatever
+the verdict); exit 2 means malformed input, with the message on stderr and no verdict written.
+
+**The chain call gives metadata only.** `quote_option_chain` returns `code`, `option_type`,
+`strike_price`, `strike_time`, `option_standard_type` and `lot_size` — no prices, no greeks, no open
+interest. Pricing, delta, IV and open interest come from `quote_market_snapshot` on the contract
+codes, in one call of up to 400 codes. Expiries are `strike_time` grouped, and the field that decides
+the 5-day rule (`option_expiry_date_distance`) only exists in the snapshot result, so the selector is
+always fed snapshot rows.
+
+**Put deltas are negative.** moomoo reports a put's delta between −0.10 and −0.79. Every delta
+comparison in the selector is on the magnitude: a put at −0.51 is treated as 0.51. A filter written
+as `0.40 <= delta <= 0.60` rejects every put, which is exactly the defect the tests now cover.
+
+**IV arrives as a percentage.** `option_implied_volatility` is 58.779, not 0.58779. It is used only
+to derive a delta when the chain omits one, and the selector divides by 100 when the value is above
+3.0 before pricing.
+
+### Option input contract
+
+One JSON object:
+
+| Field | Required | Meaning |
+| `now_utc` | yes | The market clock, ISO-8601 with an offset. A bare epoch number or numeric string is also accepted. |
+| `direction` | yes | `CALL` for a long above the opening-range high, `PUT` for a long below the low. |
+| `underlying` | — | The ticker, copied into the output. |
+| `stock_last` | — | The underlying's last price; used only to derive a missing delta. |
+| `max_premium_usd` | — | Default 1000. The most one contract may cost. |
+| `min_days_to_expiry` | — | Default 5, calendar days. |
+| `max_spread_pct` | — | Default 5.0, of the mid. |
+| `min_open_interest` | — | Default 500. |
+| `max_quote_age_seconds` | — | Default 120. A contract quote older than this is dropped. |
+| `contracts` | yes | The snapshot rows. |
+
+Per contract, `code`, `expiry`, `type`, `strike`, `bid` and `ask` are required. `delta` is used when
+present and never invented when absent unless `iv` and `stock_last` are both supplied. `open_interest`
+is required for the open-interest filter: a missing value drops the contract rather than being read
+as zero or as enough. `standard` defaults to true and `false` drops the contract. `ts` defaults to
+`now_utc`.
+
+### Option output
+
+`--json` writes `decision`, `reason`, `expiry`, `days_to_expiry`, `chosen`, `contracts`,
+`underlying`, `direction`, `now_utc`, `now_et`, `script_sha` and `contracts_considered`.
+
+- `decision: "TRADE"` — one contract passed every filter; `chosen` carries its `code`, `type`,
+  `strike`, `expiry`, `bid`, `ask`, `mid`, `spread_pct`, `delta`, `delta_source`, `open_interest`,
+  `limit` and `premium`.
+- `decision: "STOCK"` — nothing passed; `reason` names the filter that removed the last candidate.
+
+`contracts` is one auditable row per contract in the snapshot, `verdict` `kept` or `dropped`, with
+`note` giving the exact reason: `other_expiry`, `non-standard contract`, `quote is N s old`,
+`no two-sided quote`, `ask below bid`, `open interest N under 500`, `spread N% of mid over 5.00%`,
+`delta missing and cannot be derived`.
+
+Numbers: `limit` = mid + 0.25 × (ask − bid), to 2 decimals, so it stays below the ask; `premium` =
+`limit` × 100. The step-out rule is in the output's `reason` as `stepped out to strike X, delta Y,
+$Z` — same expiry, one strike further out, delta magnitude never under 0.35 and never higher than
+the contract that failed the cap.
+
+The selector does not size the position, does not read equity and never touches an order. Guard
+recomputes spread, limit and premium from its own snapshot and rejects if its figures disagree.
+
 ## Tests
 
 ```bash
@@ -213,3 +286,22 @@ entry on 7, a closed window failing both sides on 1, and no breakdown failing on
 
 The clock formats add 6: epoch milliseconds, epoch seconds, ISO-8601, a numeric string equal to the
 numeric form, a numeric `now_utc` inside the input file, and `"0"` refused with "must be positive".
+
+```bash
+python3 tests/run_option_tests.py
+```
+
+34 cases for the option selector. Selection: the delta closest to 0.50 wins, the limit is mid plus a
+quarter spread and the premium is a hundred times the limit, the limit stays below the ask, and puts
+use the same rule with a negative delta. Filters: an expiry under 5 days is skipped and one with no
+expiry far enough out trades the stock, a 30%-wide spread is dropped, thin and missing open interest
+are dropped and not guessed, a one-sided quote is dropped, a stale quote is dropped, and the wrong
+type is ignored. Premium cap: a contract inside the cap is taken as is, an expensive at-the-money
+contract steps one strike out, it steps out again when the first step is still over, it never steps
+below the 0.35 delta floor, and it never crosses back to a higher delta. Delta fallback: a delta is
+derived from IV when the chain omits it, and a contract with neither delta nor IV trades the stock.
+Malformed input: missing, empty or non-numeric contracts, a bad direction, a naive timestamp and a
+string strike all exit 2, while epoch milliseconds are accepted. Real chains, copied verbatim from
+`quote_market_snapshot`: QQQ 2026-11-27 is too thin to trade calls and too far out for puts, AAPL
+2026-11-27 has no contract left inside the band because its weeklies are 6–12% wide, and NVDA
+2026-11-27 trades the 150 call and the 150 put and steps out to 152.5 and 148 when the cap bites.

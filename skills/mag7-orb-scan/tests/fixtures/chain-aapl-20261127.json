@@ -1,0 +1,25 @@
+{
+  "_source": "quote_market_snapshot, one code_list of 16 AAPL 2026-11-27 contracts, 2026-11-19 18:11Z session sess_00vznzoxgbnk0d691erg. Values copied verbatim; now_utc is the latest contract quote in the batch (17:55:21Z), stock_last is US.AAPL at 18:10:16Z. Every contract's ts is its own update_time.",
+  "now_utc": "2026-11-19T17:55:21Z",
+  "underlying": "AAPL",
+  "stock_last": 348.65,
+  "stock_ts": "2026-11-19T18:10:16Z",
+  "contracts": [
+    {"code": "US.AAPL261127C347500", "expiry": "2026-11-27", "type": "CALL", "strike": 347.5, "bid": 6.40, "ask": 6.80, "delta": 0.542739918, "open_interest": 125, "iv": 26.885, "ts": 1795110176605},
+    {"code": "US.AAPL261127C345000", "expiry": "2026-11-27", "type": "CALL", "strike": 345.0, "bid": 8.05, "ask": 8.45, "delta": 0.610651633, "open_interest": 1783, "iv": 27.743, "ts": 1795110206101},
+    {"code": "US.AAPL261127C342500", "expiry": "2026-11-27", "type": "CALL", "strike": 342.5, "bid": 9.65, "ask": 11.40, "delta": 0.673539416, "open_interest": 29, "iv": 28.309, "ts": 1795108222879},
+    {"code": "US.AAPL261127C340000", "expiry": "2026-11-27", "type": "CALL", "strike": 340.0, "bid": 11.70, "ask": 12.70, "delta": 0.72700569, "open_interest": 2122, "iv": 29.353, "ts": 1795110300587},
+    {"code": "US.AAPL261127C350000", "expiry": "2026-11-27", "type": "CALL", "strike": 350.0, "bid": 5.00, "ask": 5.30, "delta": 0.469355932, "open_interest": 1531, "iv": 25.917, "ts": 1795110899563},
+    {"code": "US.AAPL261127C352500", "expiry": "2026-11-27", "type": "CALL", "strike": 352.5, "bid": 3.75, "ask": 4.05, "delta": 0.392304022, "open_interest": 912, "iv": 25.002, "ts": 1795110340670},
+    {"code": "US.AAPL261127C355000", "expiry": "2026-11-27", "type": "CALL", "strike": 355.0, "bid": 2.77, "ask": 2.84, "delta": 0.317722173, "open_interest": 2502, "iv": 24.518, "ts": 1795110896402},
+    {"code": "US.AAPL261127C357500", "expiry": "2026-11-27", "type": "CALL", "strike": 357.5, "bid": 1.92, "ask": 2.06, "delta": 0.245977472, "open_interest": 638, "iv": 23.845, "ts": 1795110921026},
+    {"code": "US.AAPL261127P347500", "expiry": "2026-11-27", "type": "PUT", "strike": 347.5, "bid": 4.00, "ask": 4.30, "delta": -0.457644716, "open_interest": 581, "iv": 26.151, "ts": 1795110756992},
+    {"code": "US.AAPL261127P345000", "expiry": "2026-11-27", "type": "PUT", "strike": 345.0, "bid": 3.10, "ask": 3.30, "delta": -0.387600492, "open_interest": 1976, "iv": 26.984, "ts": 1795110879506},
+    {"code": "US.AAPL261127P342500", "expiry": "2026-11-27", "type": "PUT", "strike": 342.5, "bid": 2.50, "ask": 2.67, "delta": -0.321275167, "open_interest": 607, "iv": 27.228, "ts": 1795110352299},
+    {"code": "US.AAPL261127P340000", "expiry": "2026-11-27", "type": "PUT", "strike": 340.0, "bid": 1.95, "ask": 2.09, "delta": -0.268089348, "open_interest": 4001, "iv": 28.525, "ts": 1795110898081},
+    {"code": "US.AAPL261127P350000", "expiry": "2026-11-27", "type": "PUT", "strike": 350.0, "bid": 5.00, "ask": 5.30, "delta": -0.533334689, "open_interest": 2694, "iv": 25.301, "ts": 1795110872009},
+    {"code": "US.AAPL261127P352500", "expiry": "2026-11-27", "type": "PUT", "strike": 352.5, "bid": 6.20, "ask": 6.60, "delta": -0.613127648, "open_interest": 5453, "iv": 24.348, "ts": 1795110069367},
+    {"code": "US.AAPL261127P355000", "expiry": "2026-11-27", "type": "PUT", "strike": 355.0, "bid": 7.60, "ask": 7.90, "delta": -0.691222672, "open_interest": 5461, "iv": 23.757, "ts": 1795110069367},
+    {"code": "US.AAPL261127P357500", "expiry": "2026-11-27", "type": "PUT", "strike": 357.5, "bid": 8.85, "ask": 10.00, "delta": -0.792959994, "open_interest": 378, "iv": 20.717, "ts": 1795110127958}
+  ]
+}
