@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-20, after 16:59 SGT / 03:59 ET schema inspection — Phase 1 NOT LIVE.** Production remains **Scout v12, Guard v11, Coordinator v9**, Stage 2, `CONTROL kill=false`, `TEST no_orders=false`, eight schedules unchanged. Scout still pins skill `1795042420477373`; Guard has no skill binding. Old directional SHORT/PUT entries, −1.5% daily / −5% drawdown limits, Scout-first routing and the missing-ticket contradiction remain unchanged. Release gates failed on broker-only reconstruction requirements; do not claim the new strategy, risk limits or defect fixes are live. Local legacy scanner/selector v2.2.1 has 66/39 passing tests; dashboard has 39 and clearer proposal/report evidence. No orders or new runtime storage in this change. See Version 17 below and `docs/PRD.md` for approved versus delivered scope.
+Snapshot: **2026-11-20 18:09 SGT / 05:09 ET — Phase 1 candidate NOT LIVE.** The owner accepts approximate reconstruction; exact bid/equity history are no longer release blockers. Runtime conditional Memory Store writes failed, so the candidate uses the authorised broker fallback, with spread/latch limitations disclosed. Candidate v3.0.0 has 267 local passes; 228 packaged tests and closed-window Guard → Scout → Guard audit passed in isolated cloud session `sess_00w20ddeb7g1s3j1qe4z`, zero orders. Production remains **Scout v12, Guard v11, Coordinator v9**, Stage 2, `CONTROL kill=false`, `TEST no_orders=false`, eight schedules unchanged. Scout still pins `1795042420477373`; Guard has no skill binding. New numeric pin `1795168408437569` is isolated-only. Release gates still fail because production broker execution/data adapters, nonempty order lifecycle, management through flatten and account-wide serialization are incomplete. Old directional SHORT/PUT, −1.5%/−5% limits, Scout-first routing and missing-ticket contradiction remain. The 22:15 SGT deadline has not passed at this snapshot; no future automatic cutover is promised. See Version 18 and `docs/PRD.md`.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -13,7 +13,55 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 
 ---
 
-## Version 17 — 2026-11-20 17:01 SGT / 04:01 ET (09:01 UTC): Phase 1 blocked, local fixes only
+## Version 18 — 2026-11-20 18:09 SGT / 05:09 ET: revised candidate, no production release
+
+The owner accepts approximate reconstruction and explicitly waives exact executable-bid and equity-history prerequisites. This supersedes Version 17's history blockers and no-new-storage restriction for the five authorised state categories. Deadline remains 22:15 SGT / 09:15 ET, still in the future at this record. This is partial implementation delivery, not a completed Phase 1 release or an assertion that the deadline expired.
+
+### Memory test and selected fallback
+
+- Isolated store `memstore_00w1xesj7xyioo06e247`, entry `mem_00w1xi436i2o0x4dmfdl`: standalone A `sess_00w1xjfz2fgn4x1x1en2` changed synthetic stop 1→2; independent B `sess_00w1xm3navhfl1mvb8u9` read 2. REST conditional update wrote 3, stale-hash update returned **409** without changing it. Coordinator-child A `sess_00w1xu2oac5c0iqi5o3h` changed 3→4; independent child B `sess_00w1y0k94j6kg3tfok5x` read 4.
+- Runtime Write/Edit expose no `content_sha256`. Ordinary cross-session persistence passed; the requested full conditional-runtime gate **failed**. No production mount, credential copying, runtime REST workaround or additional state was added. The isolated probe remains for evidence.
+- Candidate fallback: highest candle close since actual fill minus half current spread; NAV minus today's realised P&L minus current unrealised P&L for day start; floor checked each cycle; entry `text` marker, otherwise SCALP. Missing actual fill time/price or stock setup stop requests protective EXIT. Creation/update time is not a fill timestamp.
+- Widening current spread can lower the proxy/stop; without persisted state, prior sentiment tightening and recovered daily/floor breaches can be forgotten. Tests reproduce these limitations, and the candidate does not claim strict monotonicity or permanent latches on the stateless path. These disclosures do not restore waived history blockers.
+- Any later production store is limited to highest enforced stop per position, setup family, day-start equity, daily-loss latch and floor latch; signal logs and fill caches are not authorised.
+
+### Candidate package and tests
+
+`phase1.py` implements TREND/SCALP, current-session VWAP, warmed-up RSI, relative strength/volume/support triggers, IV-stressed call selection and recomputation of proposal assertions from raw inputs. `risk.py` implements cash-only sizing, −8% daily/$75,000 floor checks, $5,000 per-trade/$25,000 total premium, six-position/35% name caps, reserved exit order capacity, approximate software exits, SCALP deadline, the +20%→+15% ratchet and one-target reconciliation decisions. These are pure functions, not a broker execution adapter. Malformed, unknown, duplicate, stale or numerically inconsistent proposals cannot be quiet in the candidate audit. Stage 2 tickets are audit-only in isolated prompts, not yet corrected in production.
+
+Local tests: **60 Phase 1 strategy/audit + 63 risk + 66 legacy scanner + 39 legacy selector + 39 dashboard = 267 passes**. Immutable custom skill `skill_00vwsuddnwc1ssahe23c`, version **`1795168408437569`**, uploaded at 09:53:28Z, pinned only on isolated Scout `tmpl_8253d2f0625b90b24e80f8f3` and Guard `tmpl_2a1c69f48660e641eb54e5e4`. Coordinator `tmpl_c4b0ac4543d2473e4803a035` has no broker tools. All three are verification-only, no schedules. Full selected prompts/configs and checksums are in `tests/phase1-candidate-20261120.json`; no production prompts were edited.
+
+All 12 downloaded files match local bytes. Local ZIP SHA256 `a8642752236400af03e12955213e4ddc5d99df39be93301608634ee081f9ddcd`; download `9b9d435ec84adcb86624b675c845330aec68289b9698ad77c82cec7925296980`; upload metadata and runtime ZIP both **`9b91a6c4ba881da59e047cfc0d61374bb9052eda2b8ab2c1abb9a4d46c33f6d2`**. Do not claim the downloaded container checksum matches metadata. Runtime `phase1.py`, `risk.py`, `scan.py`, `select_option.py` hashes match local source.
+
+### Completed isolated rehearsal
+
+Session **`sess_00w20ddeb7g1s3j1qe4z`**, 09:55:52Z–10:04:11Z, idle, 10.83 credits. Permanent isolated no-orders policy and denied mutation tools; live Guard flags never flipped. Guard ran **228 packaged tests** successfully, then management preceded Scout, then Guard independently re-read positions/history/clock and ran `phase1.py audit`. The 228 are the packaged portion of the local 267, not additional cases.
+
+| Evidence | Event / result |
+| --- | --- |
+| Guard management | `evt_00w20oang92bk20i4k0l`, 09:59:16Z: exact account 5829927 / competition name / market 100, NAV $100,000, positions empty, full history empty; gate day start $100,000, reserve 40 |
+| Scout | `evt_00w20u5734u0wfo653v4`, 10:01:05Z: market clock `1795168800895`; seven canonical HOLD/CLOSED rows, outside entry window |
+| Independent audit | `evt_00w21071r8s8wytg0tua`, 10:02:59Z: fresh clock `1795168908797`, own flat/complete-empty reads; `{"status":"VALID","quiet":true,"guard_required":false,"entries":0}` |
+| Final / idle | `evt_00w210g7qemm8okmmkjy` / `evt_00w2141w05csgxzvd87i`, 10:04:11.089290Z |
+
+Child results report nine broker reads, zero mutations; reviewed result events and runtime policies support this, not an exhaustive independent child tool-call audit. Empty complete history and positions justify zero P&L/counts; null cash P&L alone does not. Coordinator final narration incorrectly lists LONG/SHORT/PUT among unexercised paths: that is a reporting error, not candidate scope. Candidate permits long stock/calls only; actual Scout rows were HOLD/CLOSED. Legacy bearish regression tests do not enable candidate bearish entries.
+
+### Failed release gates — unfinished integration, not waived history
+
+1. Production broker/market-data adapters are incomplete: nonempty order statuses, actual fill-time provenance, full active-order coverage, verified tick/exposure/max-cash-quantity inputs and independent in-window collection.
+2. Production execution lifecycle is incomplete: partial fills, cancel confirmation, unknown submission reconciliation, exactly one resting TP, software exits and bid-limit/retry/market flatten. Pure reconciliation decisions are not order execution.
+3. Production management-first routing and audit-only ticket correction, management after the entry cutoff through flatten, and account-wide mutation serialization across separate schedules are incomplete. Per-schedule `max_concurrent_runs=1` is not an account lock.
+4. Full isolated acceptance of those integrations has not passed. Passing a flat closed-window rehearsal does not prove them; no pre-deadline live in-window entry or optional order test is being invented as a mandatory gate.
+
+The optional AAPL one-share test's session creation was denied; its isolated template has no session and no order. It was not retried or routed around. No native-stop, spread, hedge or real-account test was performed.
+
+### Unchanged production verified
+
+At **10:09:51.554Z / 18:09:51 SGT**, production prompt hashes exactly match Version 17's table: Scout v12 `91ba1866…`, Guard v11 `c9b3423d…`, Coordinator v9 `c25b2388…`. Scout pin `1795042420477373`, Guard skills empty, `CONTROL={stage:2,kill:false}`, `TEST={no_orders:false}`. All eight schedules were read back unchanged, still active with existing Slack sinks. No production prompt, tool, model, control, skill binding, store mount or schedule write occurred. Old SHORT/PUT directions, −1.5%/−5% limits, Scout-first order and missing-ticket contradiction remain. No automatic later cutover is scheduled or promised.
+
+---
+
+## Version 17 — historical; superseded history gates — 2026-11-20 17:01 SGT / 04:01 ET (09:01 UTC): Phase 1 blocked, local fixes only
 
 **No production release.** The owner approved bullish Phase 1 only, with no new storage and a 22:15 SGT release gate. The broker-only prerequisites were not green, so the current configuration is retained rather than releasing a partial or weaker strategy. This entry is a delivery record, not a new agent prompt version.
 
