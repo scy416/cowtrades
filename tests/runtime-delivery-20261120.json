@@ -1,0 +1,15 @@
+{
+  "status": "verified",
+  "commit": "732fb32cf288c6f6b1ca17472deb611947d57d72",
+  "remote_hash_verified": true,
+  "channel": "C0CKNNTBD6C",
+  "client_msg_id": "2e37b6a6-9921-4f95-8635-cf13e8b2bfc4",
+  "text": "PHASE 1 DEFERRED: nonempty broker/first-fill adapter, production MCP transport, account-wide serialization, management-through-flatten scheduling and first-fill Slack integration remain unbuilt.\nSTATUS ONLY — no trading trigger. Production remains the existing strategy plus HOTFIX LIVE; schedules, pins and flags were not changed.\nLocal runtime implements entry → fill checks → one TP → ratchet → confirmed cancellation → exit/flatten, including the 30-minute SCALP deadline and fixed fill-spread haircut; no Memory Store.\nFocused passes: runtime 36, lifecycle 34, broker data/request builder 23, replay 6. The 22-file candidate ZIP is local/repository-only, not uploaded or pinned.\nActual recorded AAPL replay: 19 HOLD cycles, no bullish entry; missing-data and QQQ-turnover errors preserved. Separate SYNTHETIC lifecycle: $1.53 fill → $1.99 TP → stops $0.9945 / $1.53 / $1.7595 → confirmed TP cancellation → bid-limit exit. Four captured requests; zero broker mutations.\nNo post-22:30 isolated acceptance run or full-suite pre-cutover run occurred; this is not a release.\nCommit 732fb32cf288c6f6b1ca17472deb611947d57d72 pushed; remote hash verified.\nThe Nov 21 01:00 SGT / Nov 20 12:00 ET deadline has not passed at this 22:10 SGT / 09:10 ET status; deferral is due to unfinished integration, not a claimed timeout. No automatic later cutover is promised.\nTotal SOTA-exclusive credits are unavailable; the cap is not claimed reached.",
+  "attempted_at": "2026-11-20T14:10:24.951Z",
+  "http_status": 200,
+  "ok": true,
+  "ts": "1795183825.791679",
+  "verification_http_status": 200,
+  "independent_history_verified": true,
+  "verified_at": "2026-11-20T14:10:36.109Z"
+}
