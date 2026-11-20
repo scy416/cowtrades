@@ -55,6 +55,10 @@ Child results report nine broker reads, zero mutations; reviewed result events a
 
 The optional AAPL one-share test's session creation was denied; its isolated template has no session and no order. It was not retried or routed around. No native-stop, spread, hedge or real-account test was performed.
 
+### Delivery receipts — 18:14 SGT / 05:14 ET
+
+Candidate/source/evidence commit **`d667768508669808a6b66e8665b5b0afaff74e1f`** pushed to `origin/main`; remote ref verified equal. Twelve reviewed files committed, runtime `logs/decisions.jsonl` excluded; root AGENTS.md remains outside Git. The authorised status-only Slack summary was posted to existing channel `C0CKNNTBD6C` with `client_msg_id=55d04526-50b8-4a25-8e35-12aba61f580f`; HTTP 200, `ok=true`, message **`1795169650.450439`** at `2026-11-20T10:14:10.450Z`. Independent exact-timestamp `conversations.history` read at 10:14:21.650Z verified NOT LIVE, the commit hash and incomplete release gates. No trading cycle was triggered. The summary explicitly distinguishes local/cloud test success from missing integration and does not claim the 22:15 deadline expired or promise a later automatic cutover.
+
 ### Unchanged production verified
 
 At **10:09:51.554Z / 18:09:51 SGT**, production prompt hashes exactly match Version 17's table: Scout v12 `91ba1866…`, Guard v11 `c9b3423d…`, Coordinator v9 `c25b2388…`. Scout pin `1795042420477373`, Guard skills empty, `CONTROL={stage:2,kill:false}`, `TEST={no_orders:false}`. All eight schedules were read back unchanged, still active with existing Slack sinks. No production prompt, tool, model, control, skill binding, store mount or schedule write occurred. Old SHORT/PUT directions, −1.5%/−5% limits, Scout-first order and missing-ticket contradiction remain. No automatic later cutover is scheduled or promised.
