@@ -51,9 +51,6 @@ def add_order(j, result, oid="target-1"):
 def protected():
     j = held_job()
     target = add_order(j, position(j))
-    persistence = position(j)
-    j["state"] = persistence["state"]
-    j["state_write_verified"] = True
     j["first_fill_observation"] = False
     return j, target
 
@@ -96,15 +93,13 @@ class EntryPath(unittest.TestCase):
 
 
 class ProtectionPath(unittest.TestCase):
-    def test_entry_fill_target_persist_confirm(self):
+    def test_entry_fill_target_confirm_without_memory(self):
         j = held_job(); result = position(j)
         self.assertEqual(result["action"], "SELL_LIMIT")
         self.assertEqual(result["fields"]["price"], 14)
         self.assertEqual(read_tag(result["fields"]["text"])["h"], 0.1)
         add_order(j, result)
-        persistence = position(j)
-        self.assertEqual(persistence["action"], "PERSIST")
-        j["state"] = persistence["state"]; j["state_write_verified"] = True
+        j.pop("state")
         final = position(j)
         self.assertEqual(final["action"], "PROTECTED")
         self.assertEqual(final["take_profit_order_id"], "target-1")
@@ -124,7 +119,7 @@ class ProtectionPath(unittest.TestCase):
         self.assertEqual(position(j)["action"], "RECONCILE")
         target.update(state="CANCELLED", filled_quantity=1); j["position_quantity"] = 1
         result = position(j)
-        self.assertEqual((result["action"], result["fields"]["quantity"]), ("SELL_MARKET", 1))
+        self.assertEqual((result["action"], result["fields"]["quantity"]), ("SELL_LIMIT", 1))
     def test_target_filled_during_cancel_no_second_sell(self):
         j, target = protected(); target.update(state="FILLED", filled_quantity=2); j["position_quantity"] = 0
         self.assertEqual(position(j)["action"], "FLAT")
@@ -140,9 +135,9 @@ class ProtectionPath(unittest.TestCase):
     def test_order_creation_time_is_not_fill_time(self):
         j = held_job(); j["fill"]["time_source"] = "order_creation"
         self.assertEqual(position(j)["action"], "SELL_MARKET")
-    def test_missing_state_does_not_block_exit(self):
+    def test_missing_state_does_not_block_protection(self):
         j = held_job(); j.pop("state")
-        self.assertEqual(position(j)["action"], "SELL_MARKET")
+        self.assertEqual(position(j)["action"], "SELL_LIMIT")
     def test_original_haircut_read_from_broker_remark_after_restart(self):
         j, target = protected(); j["quote"]["ask"] = 11
         result = position(j)
@@ -153,9 +148,9 @@ class ProtectionPath(unittest.TestCase):
         self.assertEqual(position(j)["action"], "CANCEL")
         target["state"] = "CANCELLED"
         self.assertEqual(position(j)["action"], "SELL_MARKET")
-    def test_memory_max_preserves_sentiment_tightening(self):
-        j, target = protected(); j["state"]["positions"][order_key("entry-1")]["highest_enforced_stop"] = 10.1
-        self.assertEqual(position(j)["action"], "CANCEL")
+    def test_memory_store_is_not_an_input(self):
+        j, target = protected(); j["state"] = {"untrusted": "ignored"}
+        self.assertEqual(position(j)["action"], "PROTECTED")
     def test_unmapped_status_never_assumes_cancelled(self):
         j, target = protected(); target["state"] = 99
         with self.assertRaises(RiskError): position(j)
@@ -168,9 +163,18 @@ class ProtectionPath(unittest.TestCase):
     def test_legacy_put_is_closed(self):
         j = held_job(); j["instrument"] = "PUT"
         self.assertEqual(position(j)["action"], "SELL_MARKET")
-    def test_no_false_protection_after_failed_store_write(self):
+    def test_no_store_write_required(self):
         j, target = protected(); j["state_write_verified"] = False
-        self.assertEqual(position(j)["action"], "PERSIST")
+        self.assertEqual(position(j)["action"], "PROTECTED")
+    def test_unknown_setup_defaults_to_scalp(self):
+        j = held_job(); j["orders"][0]["text"] = None
+        result = position(j)
+        self.assertEqual(result["protection"]["setup_family"], "SCALP")
+        self.assertEqual(result["fields"]["price"], 12)
+    def test_scalp_exits_after_thirty_minutes(self):
+        j, target = protected(); j["orders"][0]["text"] = text_tag({"f": "S"})
+        j["now_utc"] = "2026-11-20T16:00:00Z"; j["quote"]["ts"] = j["now_utc"]
+        self.assertEqual(position(j)["action"], "CANCEL")
 
 
 class FlattenPath(unittest.TestCase):

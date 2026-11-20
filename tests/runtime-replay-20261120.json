@@ -1,0 +1,1560 @@
+{
+  "mode": "OFFLINE_CAPTURE_ONLY",
+  "broker_mutations_sent": 0,
+  "fixture_sha256": "79766a11ce319e411105d2e4c15af5a199303229fa37a813bddd63d4fb74dc80",
+  "source_session": "sess_00w2ii271na4gsqfdk0v",
+  "assumptions": [
+    "Historical OHLCV and turnover are unchanged recorded MCP values; no look-ahead bars are passed to Scout.",
+    "Historical bid/ask were not captured: quote proxy is candle close +/- $0.01, tick $0.01; these are assumptions, not executable-price history.",
+    "Historical news was not collected: neutral event clearance is an explicit test assumption, not a factual earnings/news assertion.",
+    "Only AAPL and QQQ histories were captured. Missing other tickers remain ERROR and the seven-symbol audit refuses entries.",
+    "Recorded option snapshots keep their Nov20 premarket timestamps and spreads; they are not transplanted into Nov19.",
+    "The separate complete lifecycle uses synthetic scanner/option fixtures, simulated fills and a $100,000 simulator account; it is not a historical fill or broker acceptance test.",
+    "Synthetic entries assume an immediate fill at min(limit, ask), including below-ask limits; this is not an order-book matching model. Exits fill at bid when marketable, with zero fees. Cancellation is instant unless a focused test injects a race.",
+    "MCP request objects are captured only. No transport, production response mapping or cloud account-wide serializer is exercised."
+  ],
+  "historical_cycles": [
+    {
+      "cycle_id": "2026-11-19T15:15:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T15:15:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "RSI needs at least 100 closed five-minute bars",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: RSI needs at least 100 closed five-minute bars"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T15:30:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T15:30:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "RSI needs at least 100 closed five-minute bars",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: RSI needs at least 100 closed five-minute bars"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T15:45:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T15:45:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "RSI needs at least 100 closed five-minute bars",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: RSI needs at least 100 closed five-minute bars"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T16:00:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T16:00:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "RSI needs at least 100 closed five-minute bars",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: RSI needs at least 100 closed five-minute bars"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T16:15:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T16:15:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "RSI needs at least 100 closed five-minute bars",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: RSI needs at least 100 closed five-minute bars"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T16:30:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T16:30:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T16:30:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.9145806171463,
+          "previous_vwap": 349.9315252695167,
+          "average_range": 1.2446000000000026,
+          "rsi14_5m": 50.39947892194154,
+          "relative_strength_pp": 0.3961280398083855,
+          "volume_ratio": null,
+          "qqq_vwap": 665.7754016779213,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": true,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 349.9695,
+          "trigger_end": "2026-11-19T16:30:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T16:30:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T16:45:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T16:45:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T16:45:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.91125114119586,
+          "previous_vwap": 349.9145806171463,
+          "average_range": 1.2598000000000042,
+          "rsi14_5m": 48.651332695837986,
+          "relative_strength_pp": 0.33694104305812544,
+          "volume_ratio": null,
+          "qqq_vwap": 665.6146323430427,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 349.7317,
+          "trigger_end": "2026-11-19T16:45:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T16:45:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T17:00:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T17:00:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T17:00:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.8669450875566,
+          "previous_vwap": 349.91125114119586,
+          "average_range": 1.2700200000000053,
+          "rsi14_5m": 38.034942322372174,
+          "relative_strength_pp": 1.1472010072706817,
+          "volume_ratio": null,
+          "qqq_vwap": 664.7537696552718,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 348.35,
+          "trigger_end": "2026-11-19T17:00:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T17:00:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T17:15:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T17:15:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T17:15:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.63886062739977,
+          "previous_vwap": 349.8669450875566,
+          "average_range": 1.328520000000006,
+          "rsi14_5m": 33.79851581451241,
+          "relative_strength_pp": 1.5924796138089503,
+          "volume_ratio": null,
+          "qqq_vwap": 662.5431979126841,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 347.3499,
+          "trigger_end": "2026-11-19T17:15:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T17:15:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T17:30:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T17:30:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T17:30:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.55530262380677,
+          "previous_vwap": 349.63886062739977,
+          "average_range": 1.4065200000000062,
+          "rsi14_5m": 55.91630824298266,
+          "relative_strength_pp": 1.3627902377965628,
+          "volume_ratio": null,
+          "qqq_vwap": 661.7893309333589,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": true,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 350.11,
+          "trigger_end": "2026-11-19T17:30:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T17:30:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T17:45:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T17:45:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T17:45:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.58338802123706,
+          "previous_vwap": 349.55530262380677,
+          "average_range": 1.5675200000000047,
+          "rsi14_5m": 51.684608293099096,
+          "relative_strength_pp": 1.8913236803699052,
+          "volume_ratio": null,
+          "qqq_vwap": 661.4433258357656,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 349.6351,
+          "trigger_end": "2026-11-19T17:45:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T17:45:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T18:00:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T18:00:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T18:00:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.58250491318273,
+          "previous_vwap": 349.58338802123706,
+          "average_range": 1.5710200000000043,
+          "rsi14_5m": 44.94968923137693,
+          "relative_strength_pp": 1.685079943415091,
+          "volume_ratio": null,
+          "qqq_vwap": 661.1147616008687,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": true,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 348.76,
+          "trigger_end": "2026-11-19T18:00:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T18:00:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T18:15:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T18:15:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T18:15:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.5609445029566,
+          "previous_vwap": 349.58250491318273,
+          "average_range": 1.601415000000003,
+          "rsi14_5m": 39.25492651767469,
+          "relative_strength_pp": 1.9294156347919755,
+          "volume_ratio": null,
+          "qqq_vwap": 660.7146754973056,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": false,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 347.95,
+          "trigger_end": "2026-11-19T18:15:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T18:15:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T18:30:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T18:30:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T18:30:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.5256617430287,
+          "previous_vwap": 349.5609445029566,
+          "average_range": 1.6454150000000056,
+          "rsi14_5m": 52.891732175991045,
+          "relative_strength_pp": 1.9213672042170282,
+          "volume_ratio": null,
+          "qqq_vwap": 660.2468861521951,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": true,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 349.515,
+          "trigger_end": "2026-11-19T18:30:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T18:30:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T18:45:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T18:45:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "OK",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": "2026-11-19T18:45:00+00:00",
+        "reason": "no qualifying bullish setup",
+        "assertions": {
+          "or_high": 355.28,
+          "or_low": 348.45,
+          "vwap": 349.53558227488685,
+          "previous_vwap": 349.5256617430287,
+          "average_range": 1.7204150000000056,
+          "rsi14_5m": 52.94785406581702,
+          "relative_strength_pp": 2.137090684681986,
+          "volume_ratio": null,
+          "qqq_vwap": 659.9905752164327,
+          "qqq_weak": true,
+          "breakout": false,
+          "pullback": false,
+          "near_support": false,
+          "reversal": true,
+          "trend": false,
+          "scalp": false,
+          "trigger_close": 349.64,
+          "trigger_end": "2026-11-19T18:45:00+00:00"
+        },
+        "events": {
+          "checked_at": "2026-11-19T18:45:00+00:00",
+          "sources": [
+            "REPLAY_ASSUMPTION_NOT_HISTORICAL_NEWS"
+          ],
+          "earnings_clear": true,
+          "calendar_checked": true,
+          "scheduled_event": false,
+          "headline": "neutral"
+        },
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: 'MSFT'"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T19:00:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T19:00:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "turnover/volume outside bar range; verify units",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: turnover/volume outside bar range; verify units"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T19:15:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T19:15:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "turnover/volume outside bar range; verify units",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: turnover/volume outside bar range; verify units"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T19:30:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T19:30:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "turnover/volume outside bar range; verify units",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: turnover/volume outside bar range; verify units"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    },
+    {
+      "cycle_id": "2026-11-19T19:45:00+00:00",
+      "aapl": {
+        "cycle_id": "2026-11-19T19:45:00+00:00",
+        "agent": "Scout",
+        "ticker": "AAPL",
+        "side": "HOLD",
+        "status": "ERROR",
+        "setup_family": null,
+        "limit_price": null,
+        "stop_price": null,
+        "target_price": null,
+        "quote_ts": null,
+        "reason": "turnover/volume outside bar range; verify units",
+        "assertions": null,
+        "events": null,
+        "option": null
+      },
+      "runtime": {
+        "events": [
+          {
+            "action": "MANAGEMENT_COMPLETE",
+            "success": true,
+            "positions": 0,
+            "flatten": false
+          },
+          {
+            "action": "ERROR",
+            "reason": "invalid Scout output",
+            "audit": {
+              "status": "ERROR",
+              "quiet": false,
+              "guard_required": true,
+              "reason": "scanner data error: turnover/volume outside bar range; verify units"
+            }
+          }
+        ],
+        "quiet": false,
+        "uncertain_submission": false,
+        "floor_latched_this_session": false,
+        "daily_loss_latched_this_session": false,
+        "no_orders": false
+      },
+      "captured_orders": []
+    }
+  ],
+  "recorded_option_quotes": [
+    {
+      "symbol": "US.AAPL261127C350000",
+      "quote": {
+        "bid": 4.65,
+        "ask": 5.45,
+        "last": 5.28,
+        "ts": "2026-11-20T12:36:25.090000+00:00"
+      },
+      "observed_at": "2026-11-20T13:21:18.44234Z",
+      "age_seconds": 2693.35234,
+      "freshness": "quote stale or in future",
+      "spread_fraction": 0.15841584158415836,
+      "liquidity_pass": false,
+      "category": "EXPECTED_PREMARKET_STALENESS"
+    },
+    {
+      "symbol": "US.AAPL261127C345000",
+      "quote": {
+        "bid": 6.5,
+        "ask": 9.9,
+        "last": 8.1085,
+        "ts": "2026-11-20T12:30:00+00:00"
+      },
+      "observed_at": "2026-11-20T13:21:18.44234Z",
+      "age_seconds": 3078.44234,
+      "freshness": "quote stale or in future",
+      "spread_fraction": 0.4146341463414635,
+      "liquidity_pass": false,
+      "category": "EXPECTED_PREMARKET_STALENESS"
+    },
+    {
+      "symbol": "US.AAPL261127C355000",
+      "quote": {
+        "bid": 2.22,
+        "ask": 3.55,
+        "last": 2.9,
+        "ts": "2026-11-20T12:47:49.468000+00:00"
+      },
+      "observed_at": "2026-11-20T13:21:18.44234Z",
+      "age_seconds": 2008.97434,
+      "freshness": "quote stale or in future",
+      "spread_fraction": 0.461005199306759,
+      "liquidity_pass": false,
+      "category": "EXPECTED_PREMARKET_STALENESS"
+    },
+    {
+      "symbol": "US.AAPL261127C340000",
+      "quote": {
+        "bid": 10.15,
+        "ask": 14.1,
+        "last": 11.8416,
+        "ts": "2026-11-20T12:30:00+00:00"
+      },
+      "observed_at": "2026-11-20T13:21:18.44234Z",
+      "age_seconds": 3078.44234,
+      "freshness": "quote stale or in future",
+      "spread_fraction": 0.3257731958762886,
+      "liquidity_pass": false,
+      "category": "EXPECTED_PREMARKET_STALENESS"
+    },
+    {
+      "symbol": "US.AAPL261127C360000",
+      "quote": {
+        "bid": 0.95,
+        "ask": 1.75,
+        "last": 1.35,
+        "ts": "2026-11-20T12:54:15.876000+00:00"
+      },
+      "observed_at": "2026-11-20T13:21:18.44234Z",
+      "age_seconds": 1622.56634,
+      "freshness": "quote stale or in future",
+      "spread_fraction": 0.5925925925925926,
+      "liquidity_pass": false,
+      "category": "EXPECTED_PREMARKET_STALENESS"
+    }
+  ],
+  "synthetic_lifecycle": {
+    "phases": [
+      {
+        "phase": "entry_and_take_profit",
+        "result": {
+          "events": [
+            {
+              "action": "MANAGEMENT_COMPLETE",
+              "success": true,
+              "positions": 0,
+              "flatten": false
+            },
+            {
+              "action": "ORDER",
+              "operation": "submit",
+              "symbol": "US.AAPL261204C102000",
+              "side": "BUY",
+              "order_type": "LIMIT",
+              "quantity": 32,
+              "price": 1.53,
+              "text": "P1:{\"e\":\"ce001be29e6aefec\",\"f\":\"T\",\"g\":0.3}",
+              "result": "replay-1"
+            },
+            {
+              "action": "FILL",
+              "symbol": "US.AAPL261204C102000",
+              "order_id": "replay-1"
+            },
+            {
+              "action": "ORDER",
+              "operation": "submit",
+              "symbol": "US.AAPL261204C102000",
+              "side": "SELL",
+              "order_type": "LIMIT",
+              "quantity": 32,
+              "price": 1.99,
+              "text": "P1:{\"p\":\"23302a03ba7e250c\",\"h\":0.02}",
+              "result": "replay-2"
+            },
+            {
+              "action": "FIRST_FILL_PROTECTED",
+              "symbol": "US.AAPL261204C102000",
+              "take_profit_order_id": "replay-2",
+              "take_profit_price": 1.99,
+              "management_action": "HOLD",
+              "position_key": "23302a03ba7e250c",
+              "fill_price": 1.53,
+              "fill_time": "2026-11-20T15:15:00Z",
+              "fill_half_spread": 0.02,
+              "haircut_source": "first observed fill quote (within 120s)",
+              "reason": "continue management",
+              "setup_family": "TREND",
+              "stop": 0.9945,
+              "initial_stop": 0.9945,
+              "target": 1.989,
+              "highest_enforced_stop": 0.9945,
+              "high_water_proxy": 1.51,
+              "monotonic_verified": false,
+              "stop_source": "close/fixed-fill-spread approximation"
+            }
+          ],
+          "quiet": false,
+          "uncertain_submission": false,
+          "floor_latched_this_session": false,
+          "daily_loss_latched_this_session": false,
+          "no_orders": false
+        }
+      },
+      {
+        "phase": "ratchet_plus_10pct",
+        "result": {
+          "events": [
+            {
+              "action": "MANAGED",
+              "symbol": "US.AAPL261204C102000",
+              "take_profit_order_id": "replay-2",
+              "take_profit_price": 1.99,
+              "management_action": "HOLD",
+              "position_key": "23302a03ba7e250c",
+              "fill_price": 1.53,
+              "fill_time": "2026-11-20T15:15:00Z",
+              "fill_half_spread": 0.02,
+              "haircut_source": "first observed fill quote (within 120s)",
+              "reason": "continue management",
+              "setup_family": "TREND",
+              "stop": 1.53,
+              "initial_stop": 0.9945,
+              "target": 1.989,
+              "highest_enforced_stop": 1.53,
+              "high_water_proxy": 1.683,
+              "monotonic_verified": false,
+              "stop_source": "close/fixed-fill-spread approximation"
+            },
+            {
+              "action": "MANAGEMENT_COMPLETE",
+              "success": true,
+              "positions": 1,
+              "flatten": false
+            }
+          ],
+          "quiet": false,
+          "uncertain_submission": false,
+          "floor_latched_this_session": false,
+          "daily_loss_latched_this_session": false,
+          "no_orders": false
+        }
+      },
+      {
+        "phase": "ratchet_plus_20pct",
+        "result": {
+          "events": [
+            {
+              "action": "MANAGED",
+              "symbol": "US.AAPL261204C102000",
+              "take_profit_order_id": "replay-2",
+              "take_profit_price": 1.99,
+              "management_action": "HOLD",
+              "position_key": "23302a03ba7e250c",
+              "fill_price": 1.53,
+              "fill_time": "2026-11-20T15:15:00Z",
+              "fill_half_spread": 0.02,
+              "haircut_source": "first observed fill quote (within 120s)",
+              "reason": "continue management",
+              "setup_family": "TREND",
+              "stop": 1.7594999999999998,
+              "initial_stop": 0.9945,
+              "target": 1.989,
+              "highest_enforced_stop": 1.7594999999999998,
+              "high_water_proxy": 1.836,
+              "monotonic_verified": false,
+              "stop_source": "close/fixed-fill-spread approximation"
+            },
+            {
+              "action": "MANAGEMENT_COMPLETE",
+              "success": true,
+              "positions": 1,
+              "flatten": false
+            }
+          ],
+          "quiet": false,
+          "uncertain_submission": false,
+          "floor_latched_this_session": false,
+          "daily_loss_latched_this_session": false,
+          "no_orders": false
+        }
+      },
+      {
+        "phase": "stop_cancel_confirm_exit",
+        "result": {
+          "events": [
+            {
+              "action": "CANCEL_REQUEST",
+              "operation": "cancel",
+              "order_id": "replay-2",
+              "result": {
+                "accepted": true
+              }
+            },
+            {
+              "action": "CANCEL_CONFIRMED",
+              "order_id": "replay-2",
+              "terminal_state": "CANCELLED",
+              "filled_quantity": 0
+            },
+            {
+              "action": "ORDER",
+              "operation": "submit",
+              "symbol": "US.AAPL261204C102000",
+              "side": "SELL",
+              "order_type": "LIMIT",
+              "quantity": 32,
+              "price": 1.74,
+              "text": "P1:{\"x\":\"US.AAPL261204C102000\",\"n\":1}",
+              "result": "replay-3"
+            },
+            {
+              "action": "EXIT",
+              "symbol": "US.AAPL261204C102000",
+              "order_id": "replay-3",
+              "order_type": "LIMIT"
+            },
+            {
+              "action": "MANAGEMENT_COMPLETE",
+              "success": true,
+              "positions": 0,
+              "flatten": false
+            }
+          ],
+          "quiet": false,
+          "uncertain_submission": false,
+          "floor_latched_this_session": false,
+          "daily_loss_latched_this_session": false,
+          "no_orders": false
+        }
+      }
+    ],
+    "captured_requests": [
+      {
+        "operation": "submit",
+        "symbol": "US.AAPL261204C102000",
+        "side": "BUY",
+        "type": "LIMIT",
+        "quantity": 32,
+        "price": 1.53,
+        "text": "P1:{\"e\":\"ce001be29e6aefec\",\"f\":\"T\",\"g\":0.3}",
+        "mcp_request": {
+          "tool": "sim_trade_input_order",
+          "arguments": {
+            "acc_id": "5829927",
+            "market": 100,
+            "symbol": "US.AAPL261204C102000",
+            "order_side": 1,
+            "order_type": 1,
+            "qty": "32",
+            "text": "P1:{\"e\":\"ce001be29e6aefec\",\"f\":\"T\",\"g\":0.3}",
+            "price": "1.53"
+          }
+        }
+      },
+      {
+        "operation": "submit",
+        "symbol": "US.AAPL261204C102000",
+        "side": "SELL",
+        "type": "LIMIT",
+        "quantity": 32,
+        "price": 1.99,
+        "text": "P1:{\"p\":\"23302a03ba7e250c\",\"h\":0.02}",
+        "mcp_request": {
+          "tool": "sim_trade_input_order",
+          "arguments": {
+            "acc_id": "5829927",
+            "market": 100,
+            "symbol": "US.AAPL261204C102000",
+            "order_side": 2,
+            "order_type": 1,
+            "qty": "32",
+            "text": "P1:{\"p\":\"23302a03ba7e250c\",\"h\":0.02}",
+            "price": "1.99"
+          }
+        }
+      },
+      {
+        "operation": "cancel",
+        "order_id": "replay-2",
+        "mcp_request": {
+          "tool": "sim_trade_cancel_order",
+          "arguments": {
+            "acc_id": "5829927",
+            "market": 100,
+            "order_id": "replay-2"
+          }
+        }
+      },
+      {
+        "operation": "submit",
+        "symbol": "US.AAPL261204C102000",
+        "side": "SELL",
+        "type": "LIMIT",
+        "quantity": 32,
+        "price": 1.74,
+        "text": "P1:{\"x\":\"US.AAPL261204C102000\",\"n\":1}",
+        "mcp_request": {
+          "tool": "sim_trade_input_order",
+          "arguments": {
+            "acc_id": "5829927",
+            "market": 100,
+            "symbol": "US.AAPL261204C102000",
+            "order_side": 2,
+            "order_type": 1,
+            "qty": "32",
+            "text": "P1:{\"x\":\"US.AAPL261204C102000\",\"n\":1}",
+            "price": "1.74"
+          }
+        }
+      }
+    ],
+    "orders": [
+      {
+        "order_id": "replay-1",
+        "symbol": "US.AAPL261204C102000",
+        "side": "BUY",
+        "type": "LIMIT",
+        "quantity": 32,
+        "filled_quantity": 32,
+        "state": "FILLED",
+        "price": 1.53,
+        "text": "P1:{\"e\":\"ce001be29e6aefec\",\"f\":\"T\",\"g\":0.3}",
+        "instrument": "CALL",
+        "underlying": "AAPL",
+        "created_at": "2026-11-20T15:15:00Z",
+        "fees": 0,
+        "fill_price": 1.53,
+        "fill_time": "2026-11-20T15:15:00Z"
+      },
+      {
+        "order_id": "replay-2",
+        "symbol": "US.AAPL261204C102000",
+        "side": "SELL",
+        "type": "LIMIT",
+        "quantity": 32,
+        "filled_quantity": 0,
+        "state": "CANCELLED",
+        "price": 1.99,
+        "text": "P1:{\"p\":\"23302a03ba7e250c\",\"h\":0.02}",
+        "instrument": "CALL",
+        "underlying": "AAPL",
+        "created_at": "2026-11-20T15:15:00Z",
+        "fees": 0
+      },
+      {
+        "order_id": "replay-3",
+        "symbol": "US.AAPL261204C102000",
+        "side": "SELL",
+        "type": "LIMIT",
+        "quantity": 32,
+        "filled_quantity": 32,
+        "state": "FILLED",
+        "price": 1.74,
+        "text": "P1:{\"x\":\"US.AAPL261204C102000\",\"n\":1}",
+        "instrument": "CALL",
+        "underlying": "AAPL",
+        "created_at": "2026-11-20T16:00:00Z",
+        "fees": 0,
+        "fill_price": 1.7442,
+        "fill_time": "2026-11-20T16:00:00Z"
+      }
+    ],
+    "final_positions": [],
+    "simulated_realized_pnl": 685.4399999999998
+  }
+}

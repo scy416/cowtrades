@@ -1,0 +1,143 @@
+{
+  "created_at": "2026-11-20T14:05:14.772421+00:00",
+  "status": "NOT_LIVE",
+  "archive": "skills/mag7-orb-scan-runtime-candidate-20261120.zip",
+  "cloud_uploaded": false,
+  "production_changed": false,
+  "broker_mutations_sent": 0,
+  "files": [
+    {
+      "path": "mag7-orb-scan/scripts/broker_data.py",
+      "bytes": 7417,
+      "sha256": "0cdb6eb20f70069dd7fdecf947573ac837513f229f13f540bf65763c101b7b72"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/lifecycle.py",
+      "bytes": 12906,
+      "sha256": "ad83a24c9d019c96eb0f34c79946ad5a508885fa09a8d5eaf53b0fcf70265d39"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/phase1.py",
+      "bytes": 19115,
+      "sha256": "9192ba47888fbe2c836187b3d518f068f7073ccf5d30c7a0eb0ab683c70e2c34"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/risk.py",
+      "bytes": 16787,
+      "sha256": "4067f81e7220741bff2d13ee953277f904ce9d8f3ae601d17c7e168e9df01dee"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/runtime.py",
+      "bytes": 20425,
+      "sha256": "8844a7353bc055365e430e0ab0a9e051feec35ae2977cb628d4261810ab61540"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/scan.py",
+      "bytes": 24575,
+      "sha256": "fbf124649124938b22c243620897505c219654b20fc95941cb726cb640105f4c"
+    },
+    {
+      "path": "mag7-orb-scan/scripts/select_option.py",
+      "bytes": 18311,
+      "sha256": "8b2038a088ea347802386d3feefc00d00f213b5837aa9fcb75862087cd0aac90"
+    },
+    {
+      "path": "mag7-orb-scan/SKILL.md",
+      "bytes": 15034,
+      "sha256": "fe35826d0c6d9cc2c7e9d7cf7fdbdfeb3a6d20737ffa99fd163293424989f84b"
+    },
+    {
+      "path": "mag7-orb-scan/tests/fixtures/chain-aapl-20261127.json",
+      "bytes": 3664,
+      "sha256": "4e95026b804b8149116560cf269fa915216b830da78564c86ed979adc811422c"
+    },
+    {
+      "path": "mag7-orb-scan/tests/fixtures/chain-nvda-20261127.json",
+      "bytes": 5396,
+      "sha256": "b94f22d380fc329039485451411567e50049cb18e74956df941c3570fa9425fe"
+    },
+    {
+      "path": "mag7-orb-scan/tests/fixtures/chain-qqq-20261127.json",
+      "bytes": 3631,
+      "sha256": "1b0dcb16cae31c12cb58e69ce97e792b6217032ec423b6148c61d08a7e1e3b36"
+    },
+    {
+      "path": "mag7-orb-scan/tests/fixtures/recorded-20261119-20.json",
+      "bytes": 257504,
+      "sha256": "79766a11ce319e411105d2e4c15af5a199303229fa37a813bddd63d4fb74dc80"
+    },
+    {
+      "path": "mag7-orb-scan/tests/replay_broker.py",
+      "bytes": 7285,
+      "sha256": "69265536a3520409ffc8031a129dd1e23a94e8cf12a16ce591743efda23fff51"
+    },
+    {
+      "path": "mag7-orb-scan/tests/replay_recorded.py",
+      "bytes": 7146,
+      "sha256": "bb9588626631cc8df9825bc5f2a00fdc960a1d41bb54c8c22172c4d3ee2a8d18"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_broker_data_tests.py",
+      "bytes": 7726,
+      "sha256": "d9be8529318e22d2a53af72af3e914e0aea7f67026c80a2e2ca43dec66a5cced"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_lifecycle_tests.py",
+      "bytes": 10847,
+      "sha256": "c2a257a69e017a3309acdd9f197c663a0aa539f5e0d1927fc774825c5e3958dd"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_option_tests.py",
+      "bytes": 18589,
+      "sha256": "71f630ad09c69a439bda8b5099c18063701eef269e974f6db346c98d5831a16f"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_phase1_tests.py",
+      "bytes": 18382,
+      "sha256": "347304d41373b10cd443988f50b8efbedce5942d6cde1c6f53872a26a6e270a0"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_replay_tests.py",
+      "bytes": 2847,
+      "sha256": "84c941503040cef4831c67aba9720fdb96cedfa737c318ad2255d03620e9e546"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_risk_tests.py",
+      "bytes": 14678,
+      "sha256": "f251f6562dac3a52a090be1721c0140a23d71d135fc489d3995c9810083513df"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_runtime_tests.py",
+      "bytes": 14654,
+      "sha256": "a4cad0920ddd1467af59e5cda7fe95b3751a911c37ceb0f3c6041328c7071753"
+    },
+    {
+      "path": "mag7-orb-scan/tests/run_scan_tests.py",
+      "bytes": 25972,
+      "sha256": "231b1b2e983d3dd0f93cb0d86178a6478f72c726643c5132e96693110a435ae2"
+    }
+  ],
+  "archive_sha256": "8e3e9c2d7db7dad2fd9f14957aaadbd461cb4fedb7301cff1bb11a3c02d436f3",
+  "archive_bytes": 102520,
+  "focused_tests": {
+    "runtime": 36,
+    "lifecycle": 34,
+    "broker_data": 23,
+    "replay": 6
+  },
+  "full_suite_run": false,
+  "post_2230_cloud_acceptance": "NOT_RUN",
+  "limitations": [
+    "No nonempty raw broker adapter or verified actual fill-time mapping",
+    "No production MCP execution transport",
+    "No account-wide serialization or management-through-flatten schedule integration",
+    "No first-live-fill Slack integration",
+    "Only in-memory ReplayBroker implements the runtime port",
+    "Historical replay has no qualifying AAPL entry; full lifecycle is explicitly synthetic",
+    "Sentiment tightening and recovered risk breaches are not durable across sessions"
+  ],
+  "replay_evidence": {
+    "path": "tests/runtime-replay-20261120.json",
+    "sha256": "ae2f497160a937dbfdaed2e947aeda593d3f5e6daecc754dadb0aa58e252a90c"
+  }
+}

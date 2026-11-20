@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-20 22:05 SGT / 09:05 ET — Runtime packaged, Phase 1 NOT LIVE
+
+- Built the broker-port runtime: management before Scout, independent assertion audit, sizing, fresh-quote limit entry, fill confirmation, one TP, fixed-fill-haircut ratchet, cancel confirmation before exits, option limit/retry/market and stock market flatten. SCALP exits exactly 30 minutes after the first fill. Tickets are never runtime prerequisites; no Memory Store is used.
+- Fixed TP rounding upward ($1.989 theoretical → $1.99 resting), partial-fill first-time preservation, managed-position/suppressed-entry false quiet states, expected closed-market errors without retry, and cancellation rejection skipping unrelated management. Pending cancellation still forbids a second sell.
+- Focused tests: runtime **36**, lifecycle **34**, broker-data/request builder **23**, recorded/synthetic replay **6**, all pass. These are not a full-suite or cloud-acceptance result. Risk **64** passed earlier and was not rerun unchanged.
+- Preserved 10 complete raw results from 13 read-only data calls, including actual AAPL/QQQ 15-minute bars, 156 AAPL five-minute bars and five actual call snapshots. Historical 19-cycle replay produces no AAPL bullish entry; missing data and QQQ turnover anomalies stay ERROR. Actual option snapshots fail freshness/spread. Separate synthetic lifecycle: $1.53 fill → $1.99 TP → stops $0.9945/$1.53/$1.7595 → confirmed TP cancellation → bid-limit exit; four captured requests, zero broker mutations.
+- Local 22-file, 102,520-byte archive `skills/mag7-orb-scan-runtime-candidate-20261120.zip`, SHA256 `8e3e9c2d7db7dad2fd9f14957aaadbd461cb4fedb7301cff1bb11a3c02d436f3`; manifest `tests/runtime-candidate-manifest-20261120.json`. All ZIP member hashes verified. No upload or pin change.
+- **Still unbuilt:** nonempty raw broker adapter/first-fill mapping, production MCP transport, account-wide serialization, management-through-flatten scheduling and first-live-fill Slack integration. No post-22:30 acceptance or cutover. The read-only probe Read/Bash grant was denied and not retried. Production keeps the completed hotfix, old directions/risk limits, eight schedules and existing pins/flags.
+- The owner extended the deadline to **Nov 21 01:00 SGT / Nov 20 12:00 ET**; it has not passed at this record. SOTA-exclusive total usage is unavailable, not known to have reached the cap. Status delivery is recorded separately only after verification.
+
 ## 2026-11-20 21:21 SGT — HOTFIX LIVE
 
 - Guard ticket records are audit-only: absent or corrupt tickets never veto a valid entry or position management. Invalid proposals block new entries, not exits or flatten.

@@ -12,7 +12,7 @@ metadata:
 
 Treat this package as a candidate, not a completed execution system. Do not deploy or trade merely because its tests pass. Production remains on its existing pinned package until the owner-authorized release gates pass. Keep the existing production control and TEST flags unchanged during isolated tests.
 
-Use only Mag 7 long stocks and long calls. Never propose QQQ, SHORT, PUT, spreads, hedges or native stops. `scan.py` and `select_option.py` remain as legacy regression references, not candidate entry points. No script calls a broker, network, credential service or durable store.
+Use only Mag 7 long stocks and long calls. Never propose QQQ, SHORT, PUT, spreads, hedges or native stops. `scan.py` and `select_option.py` remain as legacy regression references, not candidate entry points. The supplied adapters never call a network, credential service or durable store. `Runtime` can submit/cancel through an injected broker port, but only the in-memory `ReplayBroker` implements that port here; do not treat it as a production transport.
 
 ## Commands
 
@@ -31,7 +31,14 @@ python3 tests/run_scan_tests.py
 python3 tests/run_option_tests.py
 python3 tests/run_phase1_tests.py
 python3 tests/run_risk_tests.py
+python3 tests/run_lifecycle_tests.py
+python3 tests/run_runtime_tests.py
+python3 tests/run_broker_data_tests.py
+python3 tests/run_replay_tests.py
+python3 tests/replay_recorded.py --output replay-result.json
 ```
+
+Run focused tests during development; run the full suite only immediately before a release cutover. The replay command captures requests without sending them. Keep its recorded-data results separate from its explicitly synthetic lifecycle.
 
 Use returned JSON literally. Exit 2 or any row with `status: ERROR` means an error must reach Guard, never quiet. Valid data carries `status: OK`; an intentionally closed entry window carries `status: CLOSED`. A script exit 0 alone is not a passing trading verdict. Ordinary input/output files are temporary transport, never restart state. Do not use `risk.py validate` with model-authored expected rows; use `phase1.py audit`, which recomputes expected rows from raw input.
 
@@ -95,16 +102,20 @@ Use order `text` (100-byte maximum) for setup family when actual readback exists
 
 `risk.py manage` consumes `now_utc`, actual `fill_time`, `fill_price`, `instrument`, `setup_family`, fresh `quote`, boolean `setup_invalidated`. STOCK needs a reconstructable `setup_stop`; TREND CALL needs `base_target_gain` in 0.30–0.60. TREND also needs `bars_since_fill` (end/close), verified `history_complete`, `momentum_fading`, `strong_fresh_signal`, optionally current resting `existing_target`.
 
-Use highest candle close since fill minus half the current spread as the permitted approximation. **This is not strictly monotonic: widening current spread can lower it.** The output discloses `monotonic_verified: false` without a verified stored highest stop; past sentiment tightening can likewise be forgotten after restart. Do not claim a guarantee the fallback cannot provide. A saved highest enforced stop, if separately proven/authorised, is merged by maximum. The +30% ladder boundary preserves the prior +25% envelope; +20% locks +15%.
+Use highest candle close since the first actual fill minus a **fixed** `fill_half_spread`, taken from the first observed fill quote within 120 seconds of that fill. Preserve the haircut in the resting TP's broker `text`, recover it from complete order history, and reject conflicting values; never recompute it from the current spread. Widening the current spread therefore cannot lower the reconstructed ratchet. This remains a candle-close proxy, not historical executable bids. Past sentiment tightening can be forgotten after restart; `monotonic_verified: false` discloses the missing persistent stop envelope. Do not mount a Memory Store or use optional saved-stop arguments in this broker-only runtime. The +30% ladder boundary preserves the prior +25% envelope; +20% locks +15%.
 
 SCALP call stop is −20%, target +20%, timeout 30 minutes; no TREND ratchet. Stock target is 0.75R SCALP or 2R TREND. Strong fresh signals can raise a TREND call target by ten points to a maximum twenty-point extension; establishing signal freshness is a caller obligation, not persisted state in this candidate.
 
 `risk.py reconcile` receives `position_quantity`, broker `open_orders` (order_id/side/type/remaining_quantity/price), `target`, optional `exit_now`/`submit_unknown`. It returns exactly one next action: cancel stale/resting orders and confirm before replacement/exit; resolve an unknown submit before another mutation. It does not execute or wait for a broker. Never equate an order ID with a fill.
 
-No broker adapter, account-wide mutation serialisation, production management-first routing or schedule extension is supplied by these pure functions. They must pass integration acceptance before production cutover. Daily/floor latches cannot survive an unobserved recovery with broker snapshot fallback alone; report this accepted limitation rather than pretending ordinary files persist.
+`lifecycle.py` plans one safe next action. `runtime.py` implements management-before-Scout, independent proposal audit, tested sizing, fresh quote/limit entry, partial-fill cancellation, one confirmed resting TP, software-stop exits, first-fill SCALP timeout and cancel-confirm-before-flatten through a broker port. TP prices round up to the next tick; events report both theoretical target and actual resting price. A rejected TP triggers an emergency market exit only after all prior sell orders are confirmed terminal. An uncertain submission or cancellation forbids an independent exit. Closed-market runs preserve resting protection and do not submit or retry. Managed positions, suppressed orders and errors are never quiet.
+
+The broker port requires `snapshot`, `account`, `now`, `quote`, `tick_size`, `max_buy`, `submit`, `cancel` and `position_context`. `snapshot` must supply complete normalized orders/positions, exact account identity, fresh time, NAV, cash and current-ET-day realized/unrealized P&L. `position_context` must identify the first actual fill and its price, with `time_source: broker_fill`, plus complete since-fill bars; creation/update timestamps are not substitutes. Validate source units and fields before populating this contract.
+
+`broker_data.py` normalizes recorded account/quote/candle/empty-history responses and builds captured MCP mutation requests. It deliberately refuses a nonempty book: raw status, position and actual-fill mappings are not implemented. A request object is not a broker-accepted order. Production transport, account-wide serialization, production management-first routing, management schedules through flatten and first-fill Slack delivery remain unbuilt. Do not release based on the replay alone. Runtime daily/floor latches last only within one `Runtime` instance and cannot preserve a recovered breach across new sessions; ordinary files are not persistent state.
 
 ## Proposal audit
 
 Pass `scanner_input`, optional per-ticker `option_inputs`, verbatim Scout JSON Lines as `text`, fresh `now_utc`, Guard-rebuilt `position_count` and boolean `reconciled` to `phase1.py audit`. It recomputes scanner/selector results and checks exact typed JSON values; duplicate JSON keys, malformed lines, missing/duplicate tickers, unknown sides, stale cycles or contradictory assertions become ERROR. All-HOLD is quiet only with exactly seven validated proposals and a known-flat, reconciled broker book. Code output must reach Guard unchanged; a Coordinator-authored summary is not evidence.
 
-Stage 2 tickets are audit records, never authorisation or a prerequisite for exits. A future integration must call Guard management first, then Scout, then this audit, and continue management through flatten. Do not claim those routing changes are live from this package alone.
+Stage 2 tickets are audit records, never authorisation or a prerequisite for entries, stop checks, exits or flatten. A future integration must call Guard management first, then Scout, then this audit, and continue management through flatten. Do not claim those routing changes are live from this package alone.

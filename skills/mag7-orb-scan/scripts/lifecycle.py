@@ -6,7 +6,7 @@ import sys
 from decimal import Decimal
 
 from phase1 import tick_price, window
-from risk import RiskError, boolean, count, fresh_quote, manage, merge_state, number, size, timestamp, unique_object
+from risk import RiskError, boolean, count, fresh_quote, manage, number, size, timestamp, unique_object
 from scan import to_et
 
 ACCOUNT = 5829927
@@ -26,6 +26,14 @@ def mode(now):
     if window(now):
         return "ENTRY"
     return "MANAGE"
+
+
+def regular_session(now):
+    local = to_et(timestamp(now))
+    if local.weekday() >= 5 or local.date().isoformat() == "2026-11-26":
+        return False
+    close = 13 if local.date().isoformat() == "2026-11-27" else 16
+    return 570 <= local.hour * 60 + local.minute < close * 60
 
 
 def identity(job):
@@ -166,16 +174,15 @@ def position(job):
         if fill.get("time_source") != "broker_fill":
             raise RiskError("actual broker fill timestamp unavailable")
         entry_tag = read_tag(matching[0].get("text")) or {}
-        state = merge_state({}, job["state"])
-        saved = state["positions"].get(key, {})
-        family = saved.get("setup_family", "TREND" if entry_tag.get("f") == "T" else "SCALP")
+        state = {}
+        family = "TREND" if entry_tag.get("f") == "T" else "SCALP"
         tags = [read_tag(o.get("text")) for o in observed]
         tags = [t for t in tags if t and t.get("p") == key and "h" in t]
         if tags:
             haircut = number(tags[0]["h"], "fill_half_spread", 0)
             if any(number(t["h"], "fill_half_spread", 0) != haircut for t in tags):
                 raise RiskError("conflicting fixed fill haircuts")
-        elif boolean(job.get("first_fill_observation", False), "first_fill_observation") and not saved:
+        elif boolean(job.get("first_fill_observation", False), "first_fill_observation"):
             bid, ask = fresh_quote(job["fill_quote"], job["now_utc"])
             if abs((timestamp(job["fill_quote"]["ts"]) - timestamp(fill["time"])).total_seconds()) > 120:
                 raise RiskError("quote does not bracket first fill observation")
@@ -185,12 +192,10 @@ def position(job):
         data = dict(job["management"], now_utc=job["now_utc"], fill_time=fill["time"], fill_price=fill["price"],
                     instrument=job["instrument"], quote=job["quote"], setup_family=family,
                     setup_stop=entry_tag.get("s"), base_target_gain=entry_tag.get("g"),
-                    fill_half_spread=haircut, highest_enforced_stop=saved.get("highest_enforced_stop"))
+                    fill_half_spread=haircut, highest_enforced_stop=None)
         decision = manage(data)
-        if "stop" in decision:
-            state = merge_state(state, {"positions": {key: {"highest_enforced_stop": decision["stop"], "setup_family": family}}})
         protection = {"position_key": key, "fill_price": fill["price"], "fill_time": fill["time"],
-                      "fill_half_spread": haircut, "stored_stop": saved.get("highest_enforced_stop"), **decision}
+                      "fill_half_spread": haircut, "haircut_source": "first observed fill quote (within 120s)", **decision}
     except (RiskError, ValueError, KeyError, TypeError):
         decision = {"action": "EXIT", "reason": "protection inputs unavailable or inconsistent"}
         state = job.get("state")
@@ -198,7 +203,7 @@ def position(job):
     if flatten or decision["action"] == "EXIT":
         if active:
             return {**cancel(job, active, "cancel and confirm before exit"), "protection": protection, "state": state}
-        if job["instrument"] == "CALL" and flatten:
+        if job["instrument"] in ("CALL", "PUT") and (flatten or "stop" in decision):
             flatten_key = hashlib.sha256((symbol + to_et(timestamp(job["now_utc"])).date().isoformat()).encode()).hexdigest()[:16]
             exit_tags = [read_tag(o.get("text")) for o in observed if o.get("symbol") == symbol and o["state"] in TERMINAL]
             attempts = max([0] + [count(t.get("n"), "flatten attempt") for t in exit_tags if t and t.get("x") == flatten_key])
@@ -207,15 +212,14 @@ def position(job):
                 price = tick_price(bid, job["tick_size"], False)
                 return command(job, "SELL_LIMIT", {"symbol": symbol, "quantity": quantity, "price": price,
                                "text": text_tag({"x": flatten_key, "n": attempts + 1})},
-                               reason="flatten bid limit; confirm/cancel before retry", protection=protection, state=state)
+                               reason="exit bid limit; confirm/cancel before retry", protection=protection, state=state)
         return command(job, "SELL_MARKET", {"symbol": symbol, "quantity": quantity}, protection=protection, state=state)
-    target = tick_price(decision["target"], job["tick_size"], False)
+    target = tick_price(decision["target"], job["tick_size"], True)
     correct = [o for o in active if o.get("type") == "LIMIT" and o["quantity"] - o["filled_quantity"] == quantity and o.get("price") == target]
     tag = text_tag({"p": key, "h": haircut})
     if len(active) == 1 and len(correct) == 1 and correct[0].get("text") == tag:
-        if not boolean(job.get("state_write_verified", False), "state_write_verified") or job["state"].get("positions", {}).get(key) != state["positions"][key]:
-            return {"action": "PERSIST", "state": state, "protection": protection}
-        return {"action": "PROTECTED", "take_profit_order_id": correct[0]["order_id"], "protection": protection, "state": state}
+        return {"action": "PROTECTED", "take_profit_order_id": correct[0]["order_id"],
+                "take_profit_price": correct[0]["price"], "protection": protection}
     if active:
         return {**cancel(job, active, "replace target only after terminal cancellation"), "state": state, "protection": protection}
     return command(job, "SELL_LIMIT", {"symbol": symbol, "quantity": quantity, "price": target, "text": tag},
