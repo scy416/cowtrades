@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { isRunPayload, normalizeText, parseRun, runKind } from "../lib/parse.mjs";
+import { isRunPayload, normalizeText, parseBrokerPositions, parseRun, runKind } from "../lib/parse.mjs";
 
 const QUIET = "QUIET CYCLE | cycle_id=2026-11-19T15:00:12Z | buys=0 | open_positions=0 | guard=not_called";
 const STATUS_CYCLE = "STATUS | cycle_id=2026-11-19T15:15:04Z | buys=1 | open_positions=0 | guard=called";
@@ -69,6 +69,37 @@ test("pre-flight one-liners", () => {
   const bad = parseRun(PREFLIGHT_FAIL);
   assert.equal(bad.preflight.ok, false);
   assert.match(bad.preflight.reason, /acc name mismatch/);
+});
+
+test("embedded explicit pre-flight result from the live Slack relay", () => {
+  const p = parseRun("Pre-flight complete (read-only, no orders). Result: PRE-FLIGHT OK.\nSTATUS | run=preflight | guard=called");
+  assert.deepEqual(p.preflight, { ok: true, reason: null });
+  assert.equal(runKind(p), "preflight");
+});
+
+test("embedded failed pre-flight preserves the reason", () => {
+  const p = parseRun("Pre-flight complete. Result: **PRE-FLIGHT FAILED**: account name mismatch\nSTATUS | run=preflight | guard=called");
+  assert.deepEqual(p.preflight, { ok: false, reason: "account name mismatch" });
+});
+
+test("pre-flight mentions and status-only messages do not invent an outcome", () => {
+  for (const text of [
+    "We expect PRE-FLIGHT OK when all checks pass.",
+    "The previous message contained PRE-FLIGHT FAILED: account unavailable.",
+    "STATUS | run=preflight | guard=called",
+  ]) {
+    assert.equal(parseRun(text).preflight, null);
+  }
+});
+
+test("a pre-flight failure is not overwritten by success in the same message", () => {
+  for (const text of [
+    "PRE-FLIGHT FAILED: account unavailable\nResult: PRE-FLIGHT OK",
+    "PRE-FLIGHT OK\nResult: PRE-FLIGHT FAILED: account unavailable",
+    "Result: PRE-FLIGHT OK; Result: PRE-FLIGHT FAILED: account unavailable",
+  ]) {
+    assert.deepEqual(parseRun(text).preflight, { ok: false, reason: "account unavailable" });
+  }
 });
 
 test("buy with fill and stop", () => {
@@ -179,6 +210,76 @@ test("approval is distinct from an order or fill", () => {
   assert.equal(p.notify.length, 1);
   assert.equal(p.notify[0].type, "APPROVE");
   assert.equal(p.notify[0].reason, "R1-R13 passed; current quote and breakout verified");
+});
+
+test("a SHORT entry order is parsed, with its software stop and target (live 2026-11-20 15:45Z)", () => {
+  const p = parseRun("ORDER T-20261120-TSLA-01 TSLA SHORT 68 @ 364.02 | stop 369.48 (software) | target 353.10 | order_id 3412158");
+  assert.equal(p.notify.length, 1);
+  assert.deepEqual(p.notify[0], {
+    type: "ORDER",
+    ticket_id: "T-20261120-TSLA-01",
+    ticker: "TSLA",
+    side: "SHORT",
+    shares: 68,
+    limit: 364.02,
+    stop: 369.48,
+    target: 353.1,
+    order_id: "3412158",
+  });
+});
+
+test("order fields survive Guard's annotations in any order", () => {
+  const cover = parseRun("ORDER T-20261120-TSLA-03 TSLA BUY 68 @ 353.14 | resting target re-placed | software stop 369.52 | order_id 3412522");
+  assert.deepEqual(cover.notify[0], {
+    type: "ORDER",
+    ticket_id: "T-20261120-TSLA-03",
+    ticker: "TSLA",
+    side: "BUY",
+    shares: 68,
+    limit: 353.14,
+    stop: 369.52,
+    target: null,
+    order_id: "3412522",
+  });
+  const shortEntry = parseRun("ORDER T-20261120-AAPL-01 AAPL SELL 72 @ 347.84 | software stop 353.15 | target 337.50 | order_id 3412521");
+  assert.equal(shortEntry.notify[0].side, "SELL");
+  assert.equal(shortEntry.notify[0].stop, 353.15);
+  assert.equal(shortEntry.notify[0].target, 337.5);
+});
+
+test("a trailing stop is read as a stop move, not as an exit", () => {
+  const p = parseRun("TRAIL TSLA stop 369.52 -> 361.65");
+  assert.deepEqual(p.notify[0], { type: "TRAIL", ticker: "TSLA", from: 369.52, to: 361.65 });
+});
+
+test("broker-rebuilt position lists parse in each format Guard writes", () => {
+  const labelled = parseBrokerPositions("- Positions: AAPL short 72 @347.935 (+64.08), TSLA short 68 @364.06 (+533.19).");
+  assert.equal(labelled.present, true);
+  assert.deepEqual(labelled.positions.map((p) => [p.ticker, p.side, p.shares, p.entry]), [
+    ["AAPL", "SHORT", 72, 347.935],
+    ["TSLA", "SHORT", 68, 364.06],
+  ]);
+
+  const parenthesised = parseBrokerPositions("Positions: 1 stock (TSLA short 68 @ 364.06, fill 3412158 rebuilt from broker), 0 options.");
+  assert.deepEqual(parenthesised.positions.map((p) => [p.ticker, p.shares, p.entry]), [["TSLA", 68, 364.06]]);
+
+  const sideFromHeader = parseBrokerPositions("State rebuilt: ..., 2 open stock shorts (AAPL 72 @347.935, TSLA 68 @364.06), 0 options");
+  assert.deepEqual(sideFromHeader.positions.map((p) => [p.ticker, p.side, p.shares]), [
+    ["AAPL", "SHORT", 72],
+    ["TSLA", "SHORT", 68],
+  ]);
+
+  assert.equal(parseBrokerPositions("Open positions 0; open orders 0.").at_zero, true);
+});
+
+test("a position count without names never becomes an authoritative list", () => {
+  for (const text of [
+    "State rebuilt: equity $100,257.40, orders today 6/20, positions 2/3 stocks + 0 options.",
+    "Open positions 2; open orders 2.",
+    "equity $100,000, 0 positions, 0 open orders, 0 orders today",
+  ]) {
+    assert.equal(parseBrokerPositions(text).present, false, `should not be authoritative: ${text}`);
+  }
 });
 
 test("Scout JSON is preserved without stripping arithmetic or markup from reasons", () => {

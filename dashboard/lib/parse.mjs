@@ -4,8 +4,10 @@
 //   QUIET CYCLE | cycle_id=<id> | entries=<n> | open_positions=<n> | guard=<...>
 //   STATUS | cycle_id=<id> | entries=<n> | open_positions=<n> | guard=<...>
 //   STATUS | run=flatten|daily_report|preflight | guard=<...>
-//   ORDER|FILL|STOP|EXIT|REJECT|ERROR|R9 TRIGGERED|R10 TRIGGERED|NO-STOP ...
+//   ORDER|FILL|STOP|TRAIL|EXIT|REJECT|ERROR|R9 TRIGGERED|R10 TRIGGERED|NO-STOP ...
 //   PRE-FLIGHT OK | PRE-FLIGHT FAILED: <reason>
+// Guard also restates the position list it rebuilt from the broker, in prose.
+// That list is the panel's truth; ORDER/FILL events are only a fallback.
 // Coordinator v9 counts every non-HOLD proposal and writes entries=; messages before
 // it wrote buys= for the same slot, so both labels parse into the same field.
 // Anything else in the message is ignored.
@@ -34,9 +36,16 @@ const RE = {
   quiet: /^QUIET CYCLE\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
   statusCycle: /^STATUS\s*\|\s*cycle_id=(\S+)\s*\|\s*(?:buys|entries)=(\S+)\s*\|\s*open_positions=(\S+)\s*\|\s*guard=(\S+)/i,
   statusRun: /^STATUS\s*\|\s*run=([a-z_ -]+)\s*\|\s*guard=(\S+)/i,
-  preflightOk: /^PRE-FLIGHT OK\b/i,
-  preflightFail: /^PRE-FLIGHT FAILED\b\s*:?\s*(.*)$/i,
-  order: new RegExp(`^ORDER\\s+(\\S+)\\s+(${TICKER})\\s+(BUY|SELL)\\s+(\\d+)\\s*@\\s*([\\d.,]+)\\s*\\|\\s*stop\\s*([\\d.,]+)\\s*\\|\\s*target\\s*([\\d.,]+)\\s*\\|\\s*order_id\\s*(\\S+)`, "i"),
+  preflightOk: /(?:^|\bResult:\s*)PRE-FLIGHT OK\b/i,
+  preflightFail: /(?:^|\bResult:\s*)PRE-FLIGHT FAILED\b\s*:?\s*(.*)$/i,
+  // Guard writes the instrument as the side: SHORT/COVER join BUY/SELL. The stop
+  // and target fields are read separately because Guard annotates them freely
+  // ("stop 369.48 (software)", "software stop 353.15", "resting profit target").
+  order: new RegExp(`^ORDER\\s+(\\S+)\\s+(${TICKER})\\s+(BUY|SELL|SHORT|COVER)\\s+(\\d+)\\s*@\\s*([\\d.,]+)`, "i"),
+  orderStop: /(?:\bsoftware\s+)?\bstop\s+\$?([\d.,]+)/i,
+  orderTarget: /\btarget\s+\$?([\d.,]+)/i,
+  orderId: /\border_id\s*[:=]?\s*(\S+)/i,
+  trail: new RegExp(`^TRAIL\\s+(${TICKER})\\s+(?:stop\\s+)?([\\d.,]+)\\s*(?:->|=>|→)\\s*([\\d.,]+)`, "i"),
   fill: new RegExp(`^FILL\\s+(\\S+)\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)`, "i"),
   stop: new RegExp(`^STOP\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)\\s*\\|\\s*order_id\\s*(\\S+)`, "i"),
   exit: new RegExp(`^EXIT\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)\\s*\\|\\s*(.+?)\\s*\\|\\s*P&L\\s*(-?[\\d.,]+)`, "i"),
@@ -105,15 +114,18 @@ export function parseRun(text) {
       };
       continue;
     }
-    if (RE.preflightOk.test(line)) {
-      out.preflight = { ok: true, reason: null };
-      continue;
-    }
     if ((m = line.match(RE.preflightFail))) {
       out.preflight = { ok: false, reason: m[1].trim() || null };
       continue;
     }
+    if (RE.preflightOk.test(line)) {
+      if (out.preflight?.ok !== false) out.preflight = { ok: true, reason: null };
+      continue;
+    }
     if ((m = line.match(RE.order))) {
+      const stop = line.match(RE.orderStop);
+      const target = line.match(RE.orderTarget);
+      const orderId = line.match(RE.orderId);
       out.notify.push({
         type: "ORDER",
         ticket_id: m[1],
@@ -121,10 +133,14 @@ export function parseRun(text) {
         side: m[3].toUpperCase(),
         shares: num(m[4]),
         limit: num(m[5]),
-        stop: num(m[6]),
-        target: num(m[7]),
-        order_id: m[8],
+        stop: stop ? num(stop[1]) : null,
+        target: target ? num(target[1]) : null,
+        order_id: orderId ? orderId[1] : null,
       });
+      continue;
+    }
+    if ((m = line.match(RE.trail))) {
+      out.notify.push({ type: "TRAIL", ticker: m[1].toUpperCase(), from: num(m[2]), to: num(m[3]) });
       continue;
     }
     if ((m = line.match(RE.fill))) {
@@ -191,6 +207,7 @@ export function parseRun(text) {
   }
 
   out.notify = [...new Map(out.notify.map((n) => [JSON.stringify(n), n])).values()];
+  out.broker_positions = parseBrokerPositions(body);
   const eq = body.match(RE.equity);
   if (eq) out.equity = num(eq[1]);
   const dp = body.match(RE.dayPnl);
@@ -217,6 +234,76 @@ export function runKind(parsed) {
   }
   if (parsed.status || parsed.proposals.length || parsed.notify.length) return "cycle";
   return "unknown";
+}
+
+// Guard rebuilds its state from the broker every cycle and restates it, e.g.
+//   - Positions: AAPL short 72 @347.935 (+64.08), TSLA short 68 @364.06 (+533.19).
+//   Positions: 1 stock (TSLA short 68 @ 364.06, fill 3412158 rebuilt from broker), 0 options.
+//   2 open stock shorts (AAPL 72 @347.935, TSLA 68 @364.06), 0 options
+//   Open positions 0; open orders 0.
+// A count without names ("positions 2/3 stocks") is not an authoritative list and
+// is ignored, so it can never wipe the tickers parsed from an earlier cycle.
+const POS_ITEM = /\b([A-Z][A-Z.]{0,6})\s+(?:(long|short)\s+)?(\d[\d,]*)\s*@\s*\$?([\d,]+(?:\.\d+)?)/g;
+const NOT_TICKERS = new Set([
+  "FILL", "FILLED", "FILLS", "ORDER", "ORDERS", "STOP", "STOPS", "TARGET", "TARGETS",
+  "TOTAL", "SHORT", "LONG", "POSITION", "POSITIONS", "OPTION", "OPTIONS", "SHARES",
+  "ENTRY", "AVG", "COST", "VALUE", "PNL", "PL", "NOTE", "LEFT", "OF",
+]);
+
+function positionItems(segment, sideHint) {
+  const out = [];
+  for (const m of segment.matchAll(POS_ITEM)) {
+    if (NOT_TICKERS.has(m[1].toUpperCase())) continue;
+    const shares = num(m[3]);
+    const entry = num(m[4]);
+    if (shares == null || shares <= 0 || entry == null) continue;
+    out.push({
+      ticker: m[1].toUpperCase(),
+      side: (m[2] || sideHint || "").toUpperCase() || null,
+      shares,
+      entry,
+    });
+  }
+  return out;
+}
+
+export function parseBrokerPositions(text) {
+  const body = String(text || "");
+  const found = [];
+  let authoritative = false;
+  let zero = false;
+
+  for (const raw of body.split(/\r?\n/)) {
+    const line = cleanLine(raw);
+    const labelled = line.match(/\bPositions\s*:\s*(.+)$/i);
+    const opened = line.match(/\b(?:Open positions)\s*:?\s*(\d+)\b(.*)$/i);
+    if (labelled) {
+      authoritative = true;
+      const items = positionItems(labelled[1], null);
+      if (items.length) found.push(...items);
+      else if (/(?:^|[\s(])(?:0|none|flat)\b/i.test(labelled[1])) zero = true;
+    }
+    if (opened) {
+      authoritative = true;
+      const items = positionItems(opened[2] || "", null);
+      if (items.length) found.push(...items);
+      else if (Number(opened[1]) === 0) zero = true;
+    }
+    const listed = line.match(/\b(\d+)\s+open\s+stock\s+(longs?|shorts?)\s*\(([^)]*)\)/i);
+    if (listed) {
+      authoritative = true;
+      const hint = /short/i.test(listed[2]) ? "SHORT" : "LONG";
+      const items = positionItems(listed[3], hint);
+      if (items.length) found.push(...items);
+      else if (Number(listed[1]) === 0) zero = true;
+    }
+  }
+
+  if (!authoritative) return { present: false, positions: [], at_zero: false };
+  const unique = new Map();
+  for (const p of found) unique.set(`${p.ticker}:${p.side || ""}`, p);
+  const positions = [...unique.values()];
+  return { present: positions.length > 0 || zero, positions, at_zero: zero && positions.length === 0 };
 }
 
 export function normalizeText(text) {

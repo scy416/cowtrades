@@ -208,10 +208,10 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   let preflight;
   if (preRun) {
     preflight = {
-      state: preRun.parse.preflight?.ok ? "ok" : "failed",
+      state: preRun.parse.preflight ? (preRun.parse.preflight.ok ? "ok" : "failed") : "unknown",
       at: preRun.at,
       at_sgt: fmtSGT(toDate(preRun.at)),
-      reason: preRun.parse.preflight?.reason || null,
+      reason: preRun.parse.preflight ? preRun.parse.preflight.reason : "Pre-flight result not reported.",
       source: sourceLabel(preRun.sources),
     };
   } else if (etDateKey(now) > etDateKey(preSlot.at)) {
@@ -229,6 +229,10 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   const exits = [];
   const rejects = [];
   const errors = [];
+  // The last position list Guard rebuilt from the broker. It is the truth for the
+  // panel; the event book above is only a fallback and can never remove a position
+  // by itself (no cancel or ERROR line touches shares).
+  let brokerList = null;
 
   for (const r of runs) {
     for (const o of r.orders) {
@@ -252,6 +256,10 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
         if (p) p.stop = n.price;
         else book.set(n.ticker, { ticker: n.ticker, shares: 0, entry: null, stop: n.price, target: null });
       }
+      if (n.type === "TRAIL") {
+        const p = book.get(n.ticker);
+        if (p) p.stop = n.to;
+      }
       if (n.type === "EXIT") {
         exits.push({ ...n, at: r.at, sources: sourceLabel(r.sources) });
         const p = book.get(n.ticker);
@@ -270,15 +278,49 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     if (r.parse?.preflight && !r.parse.preflight.ok) {
       errors.push({ type: "PRE-FLIGHT", what: "pre-flight failed", detail: r.parse.preflight.reason || "", at: r.at, sources: sourceLabel(r.sources) });
     }
+    const bp = r.parse?.broker_positions;
+    if (bp?.present) brokerList = { at: r.at, positions: bp.positions, sources: sourceLabel(r.sources) };
   }
 
-  const positions = [...book.values()]
+  const eventPositions = [...book.values()]
     .filter((p) => (p.shares || 0) > 0)
     .map((p) => ({
       ...p,
       entry: p.entry == null ? null : Number(p.entry.toFixed(4)),
       pnl_open: null,
     }));
+
+  let positions;
+  let positions_source;
+  if (brokerList) {
+    positions = brokerList.positions.map((bp) => {
+      const ev = book.get(bp.ticker) || {};
+      return {
+        ticker: bp.ticker,
+        side: bp.side || ev.side || null,
+        shares: bp.shares,
+        entry: bp.entry,
+        stop: ev.stop ?? null,
+        target: ev.target ?? null,
+        ticket_id: ev.ticket_id ?? null,
+        order_id: ev.order_id ?? null,
+        opened_at: ev.opened_at ?? null,
+        pnl_open: null,
+        basis: "guard-broker-list",
+      };
+    });
+    positions_source = {
+      kind: "guard_broker_list",
+      at: brokerList.at,
+      at_sgt: fmtSGT(toDate(brokerList.at)),
+      at_et: fmtET(toDate(brokerList.at)),
+      sources: brokerList.sources,
+      count: positions.length,
+    };
+  } else {
+    positions = eventPositions.map((p) => ({ ...p, basis: "event-log" }));
+    positions_source = { kind: "event_log", at: null, at_sgt: null, at_et: null, sources: "none", count: positions.length };
+  }
 
   // --- pnl ---------------------------------------------------------------
   const realised = exits.reduce((s, e) => s + (e.pnl || 0), 0);
@@ -404,6 +446,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       text: r.text,
     })),
     positions,
+    positions_source,
     orders,
     fills,
     exits,

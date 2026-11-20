@@ -66,6 +66,20 @@ test("an unreadable log line does not stop the append", async () => {
   assert.equal(lines.length, 3);
 });
 
+test("two different cycle_id=unknown runs are both logged", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "dash-store-"));
+  const path = join(dir, "decisions.jsonl");
+  appendRuns(path, [
+    run({ at: "2026-11-20T16:00:34Z", text: "ERROR invalid Scout output | no entries\nSTATUS | cycle_id=unknown | entries=unknown | open_positions=unknown | guard=called" }),
+  ]);
+  appendRuns(path, [
+    run({ at: "2026-11-20T17:00:34Z", text: "ERROR guard exception | retry next cycle\nSTATUS | cycle_id=unknown | entries=unknown | open_positions=unknown | guard=called" }),
+  ]);
+  const lines = (await readFile(path, "utf8")).trim().split("\n");
+  assert.equal(lines.length, 2, "a placeholder cycle_id must not collapse distinct runs");
+  assert.equal([...decisionKeys({ cycle_id: "unknown" })].some((k) => k.startsWith("cycle:")), false);
+});
+
 test("decisionKeys de-duplicates on cycle id and ticket id", () => {
   const rec = {
     cycle_id: "2026-11-19T16:00:02Z",

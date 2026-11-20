@@ -85,8 +85,8 @@ function renderPreflight(s) {
   const box = $("#card-preflight .body");
   clear(box);
   const p = s.preflight;
-  const label = { ok: "OK", failed: "FAILED", missing: "MISSING", pending: "PENDING", "n/a": "N/A" }[p.state] || p.state;
-  const cls = p.state === "ok" ? "good" : p.state === "pending" || p.state === "n/a" ? "muted" : "bad";
+  const label = { ok: "OK", failed: "FAILED", unknown: "UNKNOWN", missing: "MISSING", pending: "PENDING", "n/a": "N/A" }[p.state] || p.state;
+  const cls = p.state === "ok" ? "good" : ["pending", "n/a", "unknown"].includes(p.state) ? "muted" : "bad";
   box.append(
     h("div", { class: `big ${cls}`, text: label }),
     h("div", { class: "muted", text: p.reason || (p.at_sgt ? `received ${p.at_sgt}` : "") }),
@@ -151,6 +151,18 @@ function renderTimeline(s) {
 function renderPositions(s) {
   const box = $("#positions");
   clear(box);
+  const src = s.positions_source;
+  if (src) {
+    box.append(
+      h("p", {
+        class: "note",
+        text:
+          src.kind === "guard_broker_list"
+            ? `Source: Guard's broker rebuild at ${src.at_et} · ${src.at_sgt} (${src.sources}). A cancelled order cannot remove a position here.`
+            : "Source: reconstructed from ORDER/FILL/EXIT messages — no broker rebuild seen. Treat as provisional.",
+      }),
+    );
+  }
   box.append(
     table(
       [

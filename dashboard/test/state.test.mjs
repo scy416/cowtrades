@@ -62,6 +62,39 @@ test("preflight and timeline place quiet, buy and missed slots", () => {
   assert.equal(byTime["11:15"], "pending");
 });
 
+test("live embedded pre-flight success renders OK without a failure error", () => {
+  const preflight = run({
+    at: "2026-11-20T14:45:14.134Z",
+    source: "slack",
+    text: "Pre-flight complete (read-only, no orders). Result: PRE-FLIGHT OK.\nSTATUS | run=preflight | guard=called",
+  });
+  const s = buildState({ liveRuns: [preflight], now: at("2026-11-20T15:00:00Z") });
+  assert.equal(s.preflight.state, "ok");
+  assert.equal(s.preflight.source, "slack");
+  assert.equal(s.preflight.at_sgt, "2026-11-20 22:45:14 SGT");
+  assert.equal(s.errors.length, 0);
+});
+
+test("explicit pre-flight failure remains failed with its reason", () => {
+  const preflight = run({
+    at: "2026-11-20T14:45:14Z",
+    text: "Pre-flight complete. Result: PRE-FLIGHT FAILED: account name mismatch\nSTATUS | run=preflight | guard=called",
+  });
+  const s = buildState({ liveRuns: [preflight], now: at("2026-11-20T15:00:00Z") });
+  assert.equal(s.preflight.state, "failed");
+  assert.equal(s.preflight.reason, "account name mismatch");
+  assert.equal(s.errors[0].type, "PRE-FLIGHT");
+  assert.equal(s.errors[0].detail, "account name mismatch");
+});
+
+test("latest status-only pre-flight is unknown rather than failed or old success", () => {
+  const preflight = run({ at: "2026-11-20T14:45:14Z", text: "STATUS | run=preflight | guard=called" });
+  const s = buildState({ liveRuns: [PREFLIGHT, preflight], now: at("2026-11-20T15:00:00Z") });
+  assert.equal(s.preflight.state, "unknown");
+  assert.equal(s.preflight.reason, "Pre-flight result not reported.");
+  assert.equal(s.errors.length, 0);
+});
+
 test("positions carry entry, stop and target from orders, fills and stops", () => {
   const s = buildState({ liveRuns: [PREFLIGHT, QUIET, BUY], now: at("2026-11-19T16:05:00Z") });
   assert.equal(s.positions.length, 1);
@@ -289,6 +322,110 @@ test("explicit narrative rejection is summarized without a NOTIFY line", () => {
   assert.equal(card.side, "CALL");
   assert.equal(card.guard.outcome, "Rejected");
   assert.match(card.guard.reason, /stale/);
+});
+
+// --- live 2026-11-20: the TSLA short that the panel lost --------------------
+// Verbatim Guard lines. The 15:45 entry order says "SHORT", which the old
+// ORDER grammar (BUY|SELL only) rejected, so TSLA never entered the book.
+const TSLA_ENTRY = run({
+  at: "2026-11-20T15:45:52Z",
+  text: [
+    "Guard cycle 2026-11-20T15:45:52Z complete. CONTROL stage=2 kill=false; TEST no_orders=false (live).",
+    "State rebuilt from broker on acc 5829927: equity $100,000, 0 positions, 0 open orders, 0 orders today.",
+    "TSLA SHORT proposal PASSED all rules and the entry checklist on my own re-derivation. Sold limit 364.02, FILLED 68 @ 364.06 (order 3412158, ticket T-20261120-TSLA-01). Software stop 369.48.",
+    "NOTIFY",
+    "ORDER T-20261120-TSLA-01 TSLA SHORT 68 @ 364.02 | stop 369.48 (software) | target 353.10 | order_id 3412158",
+    "STATUS | cycle_id=2026-11-20T15:45:52Z | entries=1 | open_positions=0 | guard=called",
+  ].join("\n"),
+});
+const BROKER_1600 = run({
+  at: "2026-11-20T16:00:34Z",
+  text: [
+    "Guard cycle 2026-11-20T16:00:34Z (ERROR run) complete.",
+    "NOTIFY lines:",
+    "ERROR invalid Scout output (coordinator-flagged) | no new entries this cycle; state rebuilt, open-position management executed",
+    "REJECT 2026-11-20T16:00:34Z AAPL R13 malformed payload; Scout proposed SHORT while its own headline_check.pass=false",
+    "ORDER T-20261120-TSLA-02 TSLA BUY 68 @ 353.14 (buy-to-cover resting target, entry-2R) | software stop 369.52 | order_id 3412292",
+    "Management results:",
+    "- Positions: 1 stock (TSLA short 68 @ 364.06, fill 3412158 rebuilt from broker), 0 options.",
+    "STATUS | cycle_id=unknown | entries=unknown | open_positions=unknown | guard=called",
+  ].join("\n"),
+});
+const CANCEL_ERROR_1615 = run({
+  at: "2026-11-20T16:15:18Z",
+  text: [
+    "4. Disclosed operational error: I cancelled the resting TSLA target order 3412292 in error; re-placed at identical level 353.14 (order 3412522).",
+    "NOTIFY",
+    "ORDER T-20261120-TSLA-03 TSLA BUY 68 @ 353.14 | resting target re-placed | software stop 369.52 | order_id 3412522",
+    "ERROR TSLA target order 3412292 cancelled in error by Guard | re-placed same cycle at identical level as 3412522; cancel counted in R11 budget (6/20)",
+    "STATUS | cycle_id=2026-11-20T16:15:18Z | entries=2 | open_positions=1 | guard=called",
+  ].join("\n"),
+});
+
+test("(b) the 10:45 ET TSLA short is a parse gap, not a discarded cycle", () => {
+  // The cycle was ingested and its ORDER line exists; the old grammar dropped it.
+  const order = TSLA_ENTRY.parse.notify.find((n) => n.type === "ORDER");
+  assert.equal(order.ticker, "TSLA");
+  assert.equal(order.side, "SHORT");
+  assert.equal(order.shares, 68);
+  assert.equal(order.order_id, "3412158");
+
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600], now: at("2026-11-20T16:05:00Z") });
+  const tsla = s.positions.find((p) => p.ticker === "TSLA");
+  assert.ok(tsla, "TSLA must be on the positions panel");
+  assert.equal(tsla.shares, 68);
+  assert.equal(tsla.entry, 364.06);
+  assert.equal(tsla.target, 353.1);
+  assert.equal(s.positions_source.kind, "guard_broker_list");
+  assert.equal(s.timeline.find((t) => t.et.slice(11, 16) === "10:45").state, "proposal");
+});
+
+test("(a) a cancelled target order is never parsed as a position close", () => {
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600, CANCEL_ERROR_1615], now: at("2026-11-20T16:20:00Z") });
+  const tsla = s.positions.find((p) => p.ticker === "TSLA");
+  assert.ok(tsla, "cancelling a target must leave the position open");
+  assert.equal(tsla.shares, 68);
+  assert.equal(s.exits.length, 0);
+  assert.ok(s.errors.some((e) => /cancelled in error/.test(`${e.what || ""} ${e.detail || ""}`)));
+});
+
+test("(c) a cycle_id=unknown run cannot wipe another ticker's position", () => {
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600], now: at("2026-11-20T16:05:00Z") });
+  assert.equal(s.positions.length, 1);
+  assert.equal(s.positions[0].ticker, "TSLA");
+  assert.equal(s.positions[0].shares, 68);
+  assert.equal(s.positions_source.at, "2026-11-20T16:00:34.000Z");
+});
+
+test("(d) Guard's latest broker rebuild is the truth, and a count-only line cannot clear it", () => {
+  const countOnly = run({
+    at: "2026-11-20T16:45:39Z",
+    text: "State rebuilt: equity $100,746.78, day P&L +$746.78, orders 5/20, 2 open stock shorts (AAPL 72 @347.935, TSLA 68 @364.06), 0 options\nSTATUS | cycle_id=2026-11-20T16:45:39Z | entries=2 | open_positions=2 | guard=called",
+  });
+  const noNames = run({
+    at: "2026-11-20T17:00:39Z",
+    text: "State rebuilt: equity $100,700.10, orders today 5/20, positions 2/3 stocks + 0 options\nSTATUS | cycle_id=2026-11-20T17:00:39Z | entries=0 | open_positions=2 | guard=called",
+  });
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600, CANCEL_ERROR_1615, countOnly, noNames], now: at("2026-11-20T17:05:00Z") });
+  assert.deepEqual(s.positions.map((p) => [p.ticker, p.shares, p.entry]), [
+    ["AAPL", 72, 347.935],
+    ["TSLA", 68, 364.06],
+  ]);
+  assert.equal(s.positions_source.at, "2026-11-20T16:45:39.000Z");
+  assert.equal(s.positions.every((p) => p.basis === "guard-broker-list"), true);
+  // TSLA is on the panel even though no FILL line ever mentioned it.
+  assert.equal(s.counts.fills, 0);
+});
+
+test("an authoritative empty broker list (flatten) clears the panel", () => {
+  const flat = run({
+    at: "2026-11-20T20:45:20Z",
+    text: "Flatten complete. Sold AAPL 72 and TSLA 68 at market, cancelled both resting targets.\nOpen positions 0; open orders 0.\nSTATUS | run=flatten | guard=called",
+  });
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600, flat], now: at("2026-11-20T20:50:00Z") });
+  assert.equal(s.positions.length, 0);
+  assert.equal(s.positions_source.kind, "guard_broker_list");
+  assert.equal(s.positions_source.count, 0);
 });
 
 test("missing proposal details are disclosed and empty states remain valid", () => {

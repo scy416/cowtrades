@@ -24,10 +24,15 @@ export function loadDecisions(path) {
   return out;
 }
 
+// "unknown" is what Guard writes when its Scout payload was malformed. It is not
+// unique, so it must never be a de-duplication key: two different error cycles
+// both carry it and the second would be dropped from the log.
+const PLACEHOLDER_ID = /^(unknown|null|n\/a|none|-+|—+)$/i;
+
 export function decisionKeys(rec) {
   const keys = new Set();
   if (rec.dk) keys.add(rec.dk);
-  if (rec.cycle_id) keys.add(`cycle:${rec.cycle_id}`);
+  if (rec.cycle_id && !PLACEHOLDER_ID.test(String(rec.cycle_id).trim())) keys.add(`cycle:${rec.cycle_id}`);
   for (const n of rec.notify || []) {
     if (n.ticket_id) keys.add(`ticket:${n.ticket_id}:${n.type}`);
     if (n.order_id) keys.add(`order:${n.order_id}`);
