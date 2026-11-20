@@ -8,17 +8,7 @@ import {
   slotOf,
   toDate,
 } from "./clock.mjs";
-import { normalizeText } from "./parse.mjs";
 import { expectedSlots, LIVE_SINCE_ISO, MISSED_GRACE_MINUTES } from "./schedules.mjs";
-
-function hash(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(16);
-}
 
 // A run fires on a 15-minute boundary. QCA gives the session start; Slack only
 // gives the moment the message landed, so that one is rounded to the nearest
@@ -29,32 +19,50 @@ function assignSlot(run) {
   return slotOf(new Date(at.getTime() + 7.5 * 60 * 1000));
 }
 
+function withNotify(raw, key) {
+  const slot = assignSlot(raw);
+  return {
+    ...raw,
+    dk: key,
+    at: toDate(raw.at).toISOString(),
+    slotDate: slot,
+    slot: slot.toISOString(),
+    sources: new Set([raw.source]),
+    orders: (raw.parse?.notify || []).filter((n) => n.type === "ORDER"),
+    fills: (raw.parse?.notify || []).filter((n) => n.type === "FILL"),
+    exits: (raw.parse?.notify || []).filter((n) => n.type === "EXIT"),
+    errors: (raw.parse?.notify || []).filter((n) => ["ERROR", "NO-STOP", "R9", "R10"].includes(n.type)),
+    rejects: (raw.parse?.notify || []).filter((n) => n.type === "REJECT"),
+  };
+}
+
+// One scheduled run per kind per slot, so the slot is the run's identity: the
+// event stream reports it from the session start and Slack reports the same
+// message a few seconds later, and their text is never byte-identical. Keying
+// on the text counted every order, fill, rejection and error twice.
 export function mergeRuns(runs) {
   const map = new Map();
   for (const raw of runs) {
-    const at = toDate(raw.at);
-    const key = `${raw.kind}|${hash(normalizeText(raw.text || "") + "|" + (raw.parse?.status?.cycle_id || ""))}`;
+    const slot = assignSlot(raw);
+    const key = `${raw.kind}|${slot.toISOString()}`;
     const prev = map.get(key);
     if (!prev) {
-      map.set(key, {
-        ...raw,
-        dk: key,
-        at: at.toISOString(),
-        slotDate: assignSlot(raw),
-        slot: assignSlot(raw).toISOString(),
-        sources: new Set([raw.source]),
-        orders: (raw.parse?.notify || []).filter((n) => n.type === "ORDER"),
-        fills: (raw.parse?.notify || []).filter((n) => n.type === "FILL"),
-        exits: (raw.parse?.notify || []).filter((n) => n.type === "EXIT"),
-        errors: (raw.parse?.notify || []).filter((n) => ["ERROR", "NO-STOP", "R9", "R10"].includes(n.type)),
-        rejects: (raw.parse?.notify || []).filter((n) => n.type === "REJECT"),
-      });
+      map.set(key, withNotify(raw, key));
+      continue;
+    }
+    prev.sources.add(raw.source);
+    if (raw.source === "qca") {
+      // The event stream carries the Coordinator's own text and the session
+      // start time, so it wins over the relayed Slack copy whichever arrived
+      // first.
+      const merged = withNotify(raw, key);
+      merged.sources = prev.sources;
+      merged.session_id = merged.session_id || prev.session_id || null;
+      merged.run_id = merged.run_id || prev.run_id || null;
+      map.set(key, merged);
     } else {
-      prev.sources.add(raw.source);
-      if (raw.source === "qca" && !prev.session_id) {
-        prev.session_id = raw.session_id;
-        prev.run_id = raw.run_id;
-      }
+      prev.session_id = prev.session_id || raw.session_id || null;
+      prev.run_id = prev.run_id || raw.run_id || null;
     }
   }
   return [...map.values()].sort((a, b) => toDate(a.at) - toDate(b.at));
@@ -226,6 +234,17 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   const live = liveRuns.filter(notFuture);
   const runs = mergeRuns(live);
   const expected = expectedSlots();
+
+  // A session that has started but not yet published has no run to parse, so a
+  // long cycle would otherwise show up as MISSED while it is still working.
+  const runningSlots = new Map();
+  for (const s of qca.sessions || []) {
+    if (String(s.status || "").toLowerCase() !== "running") continue;
+    const started = toDate(s.created_at);
+    if (Number.isNaN(started.getTime())) continue;
+    if (started.getTime() < liveSince.getTime() || started.getTime() > now.getTime() + 120000) continue;
+    runningSlots.set(slotOf(started).toISOString(), { id: s.id, started });
+  }
 
   // --- pre-flight -------------------------------------------------------
   const preRun = [...runs].reverse().find((r) => r.kind === "preflight");
@@ -416,6 +435,10 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
         state = "review";
         detail = `entry proposals=${p.status?.buys ?? "?"}; open positions=${p.status?.open_positions ?? "?"}; Guard=${p.status?.guard ?? "unknown"}`;
       }
+    } else if (runningSlots.has(s.at.toISOString())) {
+      const startedAt = runningSlots.get(s.at.toISOString()).started;
+      state = "running";
+      detail = `session started ${fmtSGT(startedAt)}; no message yet (${minutesBetween(now, startedAt)} min)`;
     } else if (late) {
       state = "missed";
       detail = "expected fire, no message";
@@ -455,13 +478,25 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     .filter((s) => etDateKey(s.at) === today)
     .filter((s) => now.getTime() > s.at.getTime() + MISSED_GRACE_MINUTES * 60000)
     .filter((s) => !runs.some((r) => Math.abs(toDate(r.slot).getTime() - s.at.getTime()) < 60000))
+    .filter((s) => !runningSlots.has(s.at.toISOString()))
     .map((s) => ({ slot: s.at.toISOString(), kind: s.kind, et: fmtET(s.at).slice(0, 16), sgt: fmtSGT(s.at).slice(0, 16) }));
 
   // --- freshness ----------------------------------------------------------
   const lastRun = runs.length ? toDate(runs[runs.length - 1].at) : null;
   const marketHours = inMarketHours(now);
   const sinceLast = lastRun ? minutesBetween(now, lastRun) : null;
-  const stale = marketHours && (sinceLast == null || sinceLast > 20);
+  const running = [...runningSlots.entries()]
+    .map(([slot, r]) => ({ slot, id: r.id, started: r.started, minutes: minutesBetween(now, r.started) }))
+    .sort((a, b) => a.started - b.started)
+    .map((r) => ({
+      id: r.id,
+      slot_et: fmtET(toDate(r.slot)).slice(0, 16),
+      slot_sgt: fmtSGT(toDate(r.slot)).slice(0, 16),
+      started_sgt: fmtSGT(r.started),
+      minutes: r.minutes,
+    }));
+  // A live session is the pipeline working, not a stale feed.
+  const stale = marketHours && (sinceLast == null || sinceLast > 20) && running.length === 0;
 
   const panelSource = sourceLabel(new Set(runs.flatMap((r) => [...r.sources])));
 
@@ -481,6 +516,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     last_run_et: lastRun ? fmtET(lastRun) : null,
     minutes_since_last_run: sinceLast,
     stale,
+    running,
     preflight,
     timeline,
     extra_runs: extraRuns.map((r) => ({

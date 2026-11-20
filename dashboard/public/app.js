@@ -38,6 +38,38 @@ function pnlClass(v) {
   return v > 0 ? "pos" : "neg";
 }
 
+// Every timestamp the state carries is UTC. Printing it under a "SGT" heading
+// showed 16:15 for a fill that happened at 00:15 SGT, so convert explicitly.
+const STAMP_TZ = { ET: "America/New_York", SGT: "Asia/Singapore" };
+const stampFmt = new Map();
+
+function stamp(iso, tz) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  if (!stampFmt.has(tz)) {
+    stampFmt.set(
+      tz,
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: STAMP_TZ[tz],
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }),
+    );
+  }
+  const p = {};
+  for (const part of stampFmt.get(tz).formatToParts(d)) {
+    if (part.type !== "literal") p[part.type] = part.value;
+  }
+  const hour = p.hour === "24" ? "00" : p.hour;
+  return `${p.year}-${p.month}-${p.day} ${hour}:${p.minute}:${p.second}`;
+}
+
 function kv(pairs) {
   const dl = h("dl", { class: "kv" });
   for (const [k, v, cls] of pairs) {
@@ -78,6 +110,14 @@ function renderHeader(s) {
 
   $("#updated-pill").textContent = `updated ${s.now_sgt} · ${s.now_et}`;
   $("#stale-pill").hidden = !s.stale;
+
+  const run = $("#run-pill");
+  const runs = s.running || [];
+  run.hidden = runs.length === 0;
+  if (runs.length) {
+    run.textContent = `running ${runs.map((r) => `${r.slot_et} slot · started ${r.started_sgt} · ${r.minutes} min`).join(" | ")}`;
+    run.title = "The platform session for this slot is still working; its message has not been published yet.";
+  }
 }
 
 // ---------- cards ----------
@@ -106,7 +146,7 @@ function renderPnl(s) {
     kv([
       ["realised", `${s.pnl.realised > 0 ? "+" : ""}${money(s.pnl.realised)}`, pnlClass(s.pnl.realised)],
       ["equity", money(s.pnl.equity), ""],
-      ["equity at", s.pnl.equity_at || "—"],
+      ["equity at", stamp(s.pnl.equity_at, "SGT") || "—"],
       ["basis", s.pnl.basis],
     ]),
   );
@@ -172,7 +212,7 @@ function renderPositions(s) {
         { label: "stop", cls: "num", get: (r) => money(r.stop) },
         { label: "target", cls: "num", get: (r) => money(r.target) },
         { label: "ticket", get: (r) => r.ticket_id || "—" },
-        { label: "opened (SGT)", get: (r) => (r.opened_at || "").slice(0, 19).replace("T", " ") },
+        { label: "opened (SGT)", get: (r) => stamp(r.opened_at, "SGT") },
       ],
       s.positions,
     ),
@@ -199,7 +239,7 @@ function renderOrders(s) {
   $("#orders").append(
     table(
       [
-        { label: "at (SGT)", get: (r) => (r.at || "").slice(0, 19).replace("T", " ") },
+        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
         { label: "ticket", get: (r) => r.ticket_id },
         { label: "ticker", get: (r) => r.ticker },
         { label: "side", get: (r) => r.side },
@@ -220,7 +260,7 @@ function renderFills(s) {
   $("#fills").append(
     table(
       [
-        { label: "at (SGT)", get: (r) => (r.at || "").slice(0, 19).replace("T", " ") },
+        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
         { label: "ticket", get: (r) => r.ticket_id },
         { label: "ticker", get: (r) => r.ticker },
         { label: "shares", cls: "num", get: (r) => num(r.shares) },
@@ -237,7 +277,7 @@ function renderExits(s) {
   $("#exits").append(
     table(
       [
-        { label: "at (SGT)", get: (r) => (r.at || "").slice(0, 19).replace("T", " ") },
+        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
         { label: "ticker", get: (r) => r.ticker },
         { label: "shares", cls: "num", get: (r) => num(r.shares) },
         { label: "price", cls: "num", get: (r) => money(r.price) },
@@ -272,7 +312,7 @@ function renderErrors(s) {
     h(
       "div",
       { class: "item" },
-      head(h("b", { class: "bad", text: e.type }), e.at, e.sources),
+      head(h("b", { class: "bad", text: e.type }), `${stamp(e.at, "SGT")} SGT`, `${stamp(e.at, "ET")} ET`, e.sources),
       h("div", { class: "muted", text: `${e.what || ""} ${e.detail || ""}`.trim() }),
     ),
   );
@@ -327,13 +367,13 @@ function renderExtra(s) {
 function renderTest(s) {
   $("#test-count").textContent = String(s.test.count);
   renderList("#test-runs", s.test.runs, (r) =>
-    h("div", { class: "item" }, head(r.kind, r.at, r.source), h("pre", { text: r.text })),
+    h("div", { class: "item" }, head(r.kind, `${stamp(r.at, "SGT")} SGT`, `${stamp(r.at, "ET")} ET`, r.source), h("pre", { text: r.text })),
   );
 }
 
 function renderFooter(s) {
   $("#foot-log").textContent = `log ${s.log?.path || "—"} (+${s.log?.appended_last_poll ?? 0} last poll)`;
-  $("#foot-poll").textContent = `server polled ${s.polled_at} · market ${s.market_hours ? "open" : "closed"} · ${s.minutes_since_last_run == null ? "no live run yet" : `${s.minutes_since_last_run} min since last run`}`;
+  $("#foot-poll").textContent = `server polled ${stamp(s.generated_at, "SGT")} SGT · market ${s.market_hours ? "open" : "closed"} · ${s.minutes_since_last_run == null ? "no live run yet" : `${s.minutes_since_last_run} min since last run`}`;
 }
 
 function render(s) {

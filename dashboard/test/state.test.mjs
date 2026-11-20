@@ -462,3 +462,88 @@ test("missing proposal details are disclosed and empty states remain valid", () 
   assert.match(summary.notes[0], /2 proposal.*no stock-level details/);
   assert.deepEqual(summaries([]).extra_runs, []);
 });
+
+// --- the 2026-11-20 duplicate fill ------------------------------------------
+// The same AAPL fill arrived twice: once in the Coordinator's own message and
+// once as the Slack relay nine seconds later. The texts are not byte-identical,
+// so a text hash counted one fill as two.
+const AAPL_FILL_TEXT = [
+  "NOTIFY",
+  "FILL T-20261120-AAPL-01 AAPL 72 @ 347.94",
+  "STATUS | cycle_id=2026-11-20T16:15:00Z | entries=1 | open_positions=2 | guard=called",
+].join("\n");
+const AAPL_FILL_QCA = run({ at: "2026-11-20T16:15:00Z", text: AAPL_FILL_TEXT });
+const AAPL_FILL_SLACK = run({ at: "2026-11-20T16:15:09Z", source: "slack", text: `${AAPL_FILL_TEXT}\nLogged: 6 lines appended.` });
+
+test("one fill relayed by QCA and Slack is one fill, not two", () => {
+  const s = buildState({ liveRuns: [AAPL_FILL_QCA, AAPL_FILL_SLACK], now: at("2026-11-20T16:20:00Z") });
+  assert.equal(s.fills.length, 1);
+  assert.equal(s.fills[0].price, 347.94);
+  assert.equal(s.fills[0].sources, "qca+slack");
+  assert.equal(s.counts.fills, 1);
+  assert.equal(s.counts.runs, 1);
+  assert.equal(s.counts.buys, 1);
+});
+
+test("the same rule de-duplicates orders, rejections and errors", () => {
+  const text = [
+    "NOTIFY",
+    "ORDER T-20261120-AAPL-01 AAPL SHORT 72 @ 347.95 | stop 353.15 | target 337.50 | order_id 3412501",
+    "REJECT T-20261120-MSFT-01 MSFT R8 already entered MSFT today",
+    "ERROR AAPL resting target missing | re-placed",
+    "STATUS | cycle_id=2026-11-20T16:15:00Z | entries=2 | open_positions=1 | guard=called",
+  ].join("\n");
+  const s = buildState({
+    liveRuns: [
+      run({ at: "2026-11-20T16:15:00Z", text }),
+      run({ at: "2026-11-20T16:15:09Z", source: "slack", text }),
+    ],
+    now: at("2026-11-20T16:20:00Z"),
+  });
+  assert.equal(s.orders.length, 1);
+  assert.equal(s.rejections.total, 1);
+  assert.equal(s.errors.length, 1);
+});
+
+// --- a cycle still in flight ------------------------------------------------
+const RUNNING_SESSION = { id: "sess_running", created_at: "2026-11-20T17:45:01Z", status: "running" };
+
+test("a session still running shows its slot as running, not missed", () => {
+  const s = buildState({
+    liveRuns: [TSLA_ENTRY],
+    qca: { connected: true, runs: [], sessions: [RUNNING_SESSION] },
+    now: at("2026-11-20T17:58:00Z"),
+  });
+  const slot = s.timeline.find((t) => t.et.slice(11, 16) === "12:45");
+  assert.equal(slot.state, "running");
+  assert.match(slot.detail, /no message yet/);
+  assert.equal(s.missed.some((m) => m.et.slice(11, 16) === "12:45"), false);
+  assert.equal(s.running.length, 1);
+  assert.equal(s.running[0].id, "sess_running");
+  assert.equal(s.running[0].slot_et, "2026-11-20 12:45");
+  // 132 minutes since the last published run, but the pipeline is working.
+  assert.equal(s.stale, false);
+});
+
+test("without a running session the same slot is missed and the feed is stale", () => {
+  const s = buildState({
+    liveRuns: [TSLA_ENTRY],
+    qca: { connected: true, runs: [], sessions: [{ ...RUNNING_SESSION, status: "idle" }] },
+    now: at("2026-11-20T17:58:00Z"),
+  });
+  const slot = s.timeline.find((t) => t.et.slice(11, 16) === "12:45");
+  assert.equal(slot.state, "missed");
+  assert.equal(s.missed.some((m) => m.et.slice(11, 16) === "12:45"), true);
+  assert.equal(s.running.length, 0);
+  assert.equal(s.stale, true);
+});
+
+test("a session that started before the live window is ignored", () => {
+  const s = buildState({
+    liveRuns: [TSLA_ENTRY],
+    qca: { connected: true, runs: [], sessions: [{ id: "sess_old", created_at: "2026-11-19T02:00:00Z", status: "running" }] },
+    now: at("2026-11-20T17:58:00Z"),
+  });
+  assert.equal(s.running.length, 0);
+  assert.equal(s.stale, true);
+});

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-20 13:10 ET / 2026-11-21 02:10 SGT — Dashboard shows a cycle in flight and stops double-counting
+
+- Owner report: the page sat at 12:30 ET and the Fills table listed one AAPL fill twice (`16:15:00 qca` and `16:15:09 slack`, both `T-20261120-AAPL-01 AAPL 72 $347.94`).
+- The 12:45 cycle was not missing — session `sess_00w367xn0oikgoth5mt6` was still `status: running`, so nothing had been published. `lib/qca.mjs` now returns the live-window session list and `lib/state.mjs` marks that slot `running` (header pill, timeline chip), keeps it out of `missed`, and does not call the feed STALE while a session is in flight.
+- Duplication: `mergeRuns` keyed on a text hash, and the QCA message and Slack relay are never byte-identical, so each NOTIFY line was counted once per source. Identity is now `${kind}|${slot}` with the QCA copy winning; live result one fill, orders 10 → 5, rejections 21 → 11, errors 8 → 5.
+- Timestamps in orders, fills, exits, positions, errors, the TEST tab and the footer rendered raw UTC under an "(SGT)" heading; a single `stamp(iso, tz)` helper now converts, and errors show both SGT and ET.
+- Tests 60 → 65 pass. Verified live after restarting `:5173`. No template, schedule, control or trading change; zero orders.
+- The 12:45 cycle itself: equity $100,930.93, day P&L +$930.93, AAPL SHORT rejected R5 (1.55% stop) with R8 also failing, META SHORT rejected R5 (1.59% stop built from the bid), AAPL short 72 open at stop 353.15 with cover `3412527` @ 337.50, no orders.
+
 ## 2026-11-20 13:05 ET / 2026-11-21 02:05 SGT — Positions panel reads the resting target (dashboard only)
 
 - Owner request: the target must be the order resting at the broker (TSLA `3412522` @ 353.14), not the entry order's original number (353.10). `dashboard/lib/state.mjs` now classifies an order by its shape — an entry carries both a stop and a target; a later partial with a limit and no target is the resting target — and adopts that limit plus `target_order_id` whenever it is the closing side of the held position. Side words alone are ambiguous (a short entry can print as `SELL`, a `BUY` can be an entry or a cover).

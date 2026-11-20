@@ -19,6 +19,7 @@
     <span class="pill" id="src-pill">live source —</span>
     <span class="pill" id="qca-pill">QCA —</span>
     <span class="pill" id="slack-pill">Slack —</span>
+    <span class="pill run" id="run-pill" hidden></span>
     <span class="pill" id="updated-pill">last updated —</span>
     <span class="pill stale" id="stale-pill" hidden>STALE</span>
     <button id="refresh" type="button">Refresh</button>
@@ -55,16 +56,17 @@
         <span class="chip quiet">quiet</span>
         <span class="chip proposal">entry proposal</span>
         <span class="chip review">review</span>
+        <span class="chip running">running</span>
         <span class="chip error">error</span>
         <span class="chip missed">missed</span>
         <span class="chip pending">pending</span>
       </div>
-      <p class="note timeline-note">Quiet = all seven stocks HOLD, no open positions reported, and Guard not called. HOLD can mean a failed rule, missing data or a closed entry window — not necessarily a calm market. Review = Guard checked the cycle or managed positions without a reported entry proposal.</p>
+      <p class="note timeline-note">Quiet = all seven stocks HOLD, no open positions reported, and Guard not called. HOLD can mean a failed rule, missing data or a closed entry window — not necessarily a calm market. Review = Guard checked the cycle or managed positions without a reported entry proposal. Running = the platform session for that slot has started and has not published its message yet.</p>
     </article>
 
     <div class="row two">
       <article class="card">
-        <h2>Open positions <span class="hint">shares and entry from Guard's latest broker rebuild; stop and target from the run that set them</span></h2>
+        <h2>Open positions <span class="hint">shares and entry from Guard's latest broker rebuild; stop from the run that set it; target from the resting order at the broker</span></h2>
         <div class="table-wrap" id="positions"></div>
       </article>
       <article class="card">

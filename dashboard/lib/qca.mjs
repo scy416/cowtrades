@@ -29,7 +29,7 @@ export function createCache() {
 }
 
 export async function fetchQcaRuns({ baseUrl, token, templateId, since, log, cache = new Map() }) {
-  if (!token) return { connected: false, reason: "no PAT in .env", runs: [] };
+  if (!token) return { connected: false, reason: "no PAT in .env", runs: [], sessions: [] };
   const base = String(baseUrl || "").replace(/\/$/, "");
   const runs = [];
   try {
@@ -48,11 +48,17 @@ export async function fetchQcaRuns({ baseUrl, token, templateId, since, log, cac
         status: res.status,
         reason: `HTTP ${res.status}${code ? ` ${code}` : ""} from ${listUrl.replace(base, "")}`,
         runs: [],
+        sessions: [],
       };
     }
     const sessions = (await res.json()).data || [];
     const recent = sessions.filter((s) => sessionTime(s) >= since);
     log?.(`qca: ${sessions.length} sessions, ${recent.length} inside the live window`);
+
+    // A session that is still running has not published a message yet. The
+    // panel needs the list itself, not just the parsed runs, to tell a cycle in
+    // flight apart from one that never fired.
+    const liveSessions = recent.map((s) => ({ id: s.id, created_at: s.created_at, status: s.status }));
 
     for (const s of recent) {
       const at = sessionTime(s);
@@ -129,12 +135,13 @@ export async function fetchQcaRuns({ baseUrl, token, templateId, since, log, cac
       cache.set(s.id, { status: s.status, final: s.status === "idle", runs: [entry] });
       runs.push(entry);
     }
-    return { connected: true, runs };
+    return { connected: true, runs, sessions: liveSessions };
   } catch (err) {
     return {
       connected: false,
       reason: err.name === "AbortError" ? "request timed out" : `request failed: ${err.message}`,
       runs,
+      sessions: [],
     };
   }
 }
