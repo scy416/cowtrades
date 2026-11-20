@@ -216,7 +216,11 @@ def manage(job):
                 closes.append(number(bar["close"], "close", 0.000001))
         if not boolean(job.get("history_complete"), "history_complete"):
             return {"action": "EXIT", "reason": "since-fill close history unavailable", "setup_family": setup}
-        proxy = max([entry] + closes) - (ask - bid) / 2
+        try:
+            haircut = number(job.get("fill_half_spread"), "fill_half_spread", 0)
+        except RiskError:
+            return {"action": "EXIT", "reason": "fixed fill-time haircut unavailable", "setup_family": setup}
+        proxy = max([entry] + closes) - haircut
         stop = ratchet(entry, max(entry, proxy), initial)
         if boolean(job.get("momentum_fading"), "momentum_fading"):
             stop = max(stop, bid - entry * 0.03)
@@ -241,8 +245,8 @@ def manage(job):
     else:
         action, reason = "HOLD", "continue management"
     return {"action": action, "reason": reason, "setup_family": setup, "stop": stop,
-            "target": target, "highest_enforced_stop": stop, "high_water_proxy": proxy,
-            "monotonic_verified": monotonic, "stop_source": "persisted envelope" if monotonic and setup == "TREND" else "close/current-spread approximation" if setup == "TREND" else "fixed scalp stop"}
+            "initial_stop": initial, "target": target, "highest_enforced_stop": stop, "high_water_proxy": proxy,
+            "monotonic_verified": monotonic, "stop_source": "persisted envelope" if monotonic and setup == "TREND" else "close/fixed-fill-spread approximation" if setup == "TREND" else "fixed scalp stop"}
 
 
 def reconcile(job):

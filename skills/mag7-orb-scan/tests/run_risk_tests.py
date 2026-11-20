@@ -20,7 +20,7 @@ def account():
 
 def position():
     return {"now_utc": "2026-11-20T15:30:00Z", "fill_time": "2026-11-20T15:15:00Z",
-            "fill_price": 10, "instrument": "CALL", "setup_family": "TREND",
+            "fill_price": 10, "fill_half_spread": 0.1, "instrument": "CALL", "setup_family": "TREND",
             "quote": {"bid": 12, "ask": 12.2, "ts": "2026-11-20T15:30:00Z"},
             "base_target_gain": 0.4, "bars_since_fill": [{"end": "2026-11-20T15:30:00Z", "close": 12.1}],
             "history_complete": True, "momentum_fading": False, "strong_fresh_signal": False,
@@ -160,12 +160,16 @@ class Stops(unittest.TestCase):
         p = manage(position())
         self.assertAlmostEqual(p["high_water_proxy"], 12)
         self.assertAlmostEqual(p["stop"], 11.5)
-    def test_spread_widening_counterexample(self):
+    def test_fixed_fill_haircut_ignores_current_spread(self):
         j = position(); first = manage(j)
         j["quote"]["ask"] = 12.8
         second = manage(j)
-        self.assertLess(second["stop"], first["stop"])
-        self.assertFalse(second["monotonic_verified"])
+        self.assertEqual(second["high_water_proxy"], first["high_water_proxy"])
+        self.assertEqual(second["stop"], first["stop"])
+        self.assertEqual(j["fill_half_spread"], 0.1)
+    def test_missing_fill_haircut_exits(self):
+        j = position(); j.pop("fill_half_spread")
+        self.assertEqual(manage(j)["action"], "EXIT")
     def test_persisted_envelope_survives_wider_spread(self):
         j = position(); first = manage(j)
         j["quote"]["ask"] = 12.8; j["highest_enforced_stop"] = first["stop"]

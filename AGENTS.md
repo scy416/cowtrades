@@ -13,6 +13,16 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 
 ---
 
+## Version 19 — 2026-11-20: minimum lifecycle candidate, NOT LIVE
+
+Implementation stopped on the owner's explicit stop-on-blocker instruction: the request to create `mag7-phase1-guard-state-20261120` returned **HTTP 400**. No store ID was returned and no production mount, prompt, skill pin, schedule or order was changed. This is a rejected provisioning request, not evidence that Forward Memory Stores are unsupported; the earlier persistence tests remain historical evidence.
+
+Local changes only: `lifecycle.py` now plans entry, confirmed partial-fill handling, one resting TP, cancellation confirmation before another exit, stored-stop management and option flatten bid-limit/retry/market. `risk.py` uses a fixed fill-time half-spread rather than the current spread; the existing maximum stored stop still applies. The fixed haircut is encoded in the TP's 100-byte broker remark, not an extra Memory Store category. Its capture uses the first observed fill's fresh quote within 120 seconds of the actual broker fill timestamp; this is a fill-time snapshot approximation, not a reconstructed historical order book. Missing fill/protection evidence produces an exit decision; unknown cancellation status never permits a second sell.
+
+Focused tests: **32 lifecycle + 64 risk pass**. An initial `window()` return-type error was corrected before this result. No full-suite rerun, cloud rehearsal, package upload or cutover was performed in this attempt. The previously uploaded package is unchanged and does not contain these local additions. The tested planner is not yet connected to production MCP execution or the single-writer schedule/store wiring. A flat book is not a failed gate; the owner accepts the first live fill as the integration test once wiring is complete.
+
+Production remains Scout v12 / Guard v11 / Coordinator v9, Scout pin `1795042420477373`, Guard without a skill, Stage 2, kill false, no-orders false, eight schedules unchanged. Old directional SHORT/PUT and old risk limits remain active. Phase 2 was not started because Phase 1 was not released. Native stock/option stop, stop-limit, trailing stop, OCO/bracket and debit-spread tests are **NOT TESTED**, with no order IDs and no feature activation; they wait until Monday, 2026-11-23, unless the owner redirects. No hedges are in the requested Phase 2 scope.
+
 ## Version 18 — 2026-11-20 18:09 SGT / 05:09 ET: revised candidate, no production release
 
 The owner accepts approximate reconstruction and explicitly waives exact executable-bid and equity-history prerequisites. This supersedes Version 17's history blockers and no-new-storage restriction for the five authorised state categories. Deadline remains 22:15 SGT / 09:15 ET, still in the future at this record. This is partial implementation delivery, not a completed Phase 1 release or an assertion that the deadline expired.

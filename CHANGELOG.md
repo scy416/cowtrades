@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-20 — Minimum lifecycle candidate; provisioning request rejected
+
+- Phase 1 remains **NOT LIVE**. Stopped implementation on the owner's stop-on-blocker instruction after Guard Memory Store creation returned HTTP 400. No new store ID or production mount; no production prompt, pin, schedule, control or order changes. This does not establish that Memory Stores are unsupported.
+- Added the local lifecycle planner for entry, partial-fill cancellation, one resting TP, verified cancel-before-exit, stored-stop management and option flatten bid-limit/retry/market. Changed the ratchet haircut to the fixed first-fill half-spread, preserved through a broker TP remark; current spread widening no longer lowers that fallback. The fill-time quote remains an explicitly bounded snapshot approximation.
+- Focused verification: 32 lifecycle and 64 risk tests pass after correcting the planner's initial window return-type error. Full suite not rerun because no cutover was attempted. Production execution/store/schedule wiring remains incomplete; old uploaded packages and isolated templates are unchanged.
+- Phase 2 scope is native stops and bull call debit spreads only, no hedges. All new native stock/option/OCO/spread capability tests remain NOT TESTED, no order IDs; no feature activated. They wait until Monday, 2026-11-23, unless the owner redirects.
+
+
 All times SGT (ET + 13h) unless stated. Every entry here has a matching, longer record in `AGENTS.md`.
 
 ## 2026-11-20

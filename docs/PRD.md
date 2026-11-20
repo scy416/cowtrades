@@ -1,5 +1,12 @@
 # PRD — Scout & Guard Mag 7 Trading Agents
 
+> **2026-11-20 latest attempt: Phase 1 NOT LIVE.** The Guard Memory Store creation request returned HTTP 400; implementation stopped under the owner's explicit stop-on-blocker instruction. No production mount, prompt, pin, schedule or order changed. This is a rejected request, not proof of missing platform support. A flat book is not a release blocker: the first live fill remains the authorised integration test after runtime wiring is complete.
+>
+> Local additions only: a lifecycle planner for entry → confirmed fill → one resting TP → software stop/ratchet → flatten, with 32 lifecycle and 64 risk tests passing. The ratchet takes the maximum stored stop and a candle-close fallback using a **fixed first-fill half-spread**, not today's/current spread. That haircut is preserved in the TP broker remark, with the five permitted Memory Store categories unchanged. The captured quote must be fresh and within 120 seconds of the actual broker fill time; this is a bounded snapshot approximation, not exact historical executable-bid reconstruction. Missing protection evidence requests an exit; pending/unknown cancellation never permits a duplicate sell. These local functions are not yet wired to production execution, store writes or management-through-flatten schedules. No new package was uploaded and no full-suite rerun occurred because cutover was not reached.
+>
+> **Phase 2 superseding scope: native stops and bull call debit spreads only; no hedges.** Phase 1 must be live first. Native stock/option stop, stop-limit, trailing stop, bracket/OCO and spread tests are NOT TESTED in this attempt, with no order IDs or activations; they wait until Monday, 2026-11-23, unless redirected. Never rest independent TP and stop sells without OCO. Spread long leg fills first; short leg closes first. On the first Phase 1 fill, Guard must relay fill price, TP ID, initial stop and ratchet inputs, and exit if protection cannot be established.
+
+
 Nov 18, 2026 · @LawnMower272
 
 ## Revised owner decision — 2026-11-20 18:09 SGT / 05:09 ET, candidate not released
