@@ -52,7 +52,14 @@ The new bullish TREND/SCALP scanner/selector, IV-aware sizing, risk/ratchet code
 
 The 19 November event review found numeric clock failures as early as 10:15 ET (not first at 12:00), malformed NVDA JSON at 13:00 still labelled quiet, and later numerical assertions contradicting their own values. Daily reports omitted earlier rejections because session-local files were missing. “No trading impact” was specific to a flat run, not a reliable claim for future positions.
 
-The approved Phase 1 specification and Phase 2 weekend-only plan are in `docs/PRD.md`. Phase 2 includes spreads, hedges, native stop/OCO tests, verified cross-session Forward Memory Stores if necessary, and refined IV rank. Nothing in that plan is activated. Commit/push and Slack delivery evidence are recorded after the delivery operations succeed; this record does not assume their success.
+The approved Phase 1 specification and Phase 2 weekend-only plan are in `docs/PRD.md`. Phase 2 includes spreads, hedges, native stop/OCO tests, verified cross-session Forward Memory Stores if necessary, and refined IV rank. Nothing in that plan is activated.
+
+### Delivery receipts — 2026-11-20 17:10 SGT / 04:10 ET
+
+- Implementation/documentation commit `13016d8ad9a0a113b14ccdc796ce6a646cf71234` was pushed to `origin/main`; `git ls-remote` verified the same hash. Fifteen reviewed files committed; runtime `logs/decisions.jsonl` remained unstaged. The workspace-root AGENTS.md is outside the repository and is not part of the commit.
+- Forward relay request `evt_00w1w4orgcb9cew72kqa` in `sess_00vv2fmtmntogtvwobg3` returned the summary verbatim as `evt_00w1w4s0ykg00qp1f17k` at `2026-11-20T09:08:26Z`, then idle. Channel history and thread metadata showed no delivered message. An agent reply is not a Slack delivery receipt.
+- The authorised summary was then posted directly to the existing Slack channel `C0CKNNTBD6C` using `chat.postMessage`, without a trading trigger. HTTP 200, `ok: true`, message timestamp `1795165808.800439` (`2026-11-20T09:10:08.800Z`). A separate `conversations.history` read at that exact timestamp verified the NOT LIVE summary and commit hash. Credentials stayed in the existing in-memory loader and were not printed, copied or written.
+- The summary explicitly states which local fixes passed 144 tests and which new strategy/defect changes remain incomplete, that production retains its old directions and risk limits, and that Phase 2 is plan-only.
 
 ---
 
