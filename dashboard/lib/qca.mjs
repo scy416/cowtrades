@@ -61,7 +61,7 @@ export async function fetchQcaRuns({ baseUrl, token, templateId, since, log, cac
         runs.push(...cached.runs);
         continue;
       }
-      const evRes = await get(`${base}/sessions/${s.id}/events?limit=300`, token);
+      const evRes = await get(`${base}/sessions/${s.id}/events?limit=100`, token);
       if (!evRes.ok) {
         cache.set(s.id, { status: s.status, final: false, runs: [] });
         runs.push({

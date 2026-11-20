@@ -88,6 +88,31 @@ function price(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+// An entry order carries both a stop and a target. Side alone is ambiguous:
+// a short entry can print as SHORT or SELL, and a buy can be an entry or a cover.
+function isEntryOrder(o) {
+  return o.target != null && o.stop != null;
+}
+
+function entrySide(orderSide) {
+  if (orderSide === "BUY") return "LONG";
+  if (orderSide === "SHORT" || orderSide === "SELL") return "SHORT";
+  return null;
+}
+
+// A target line says what it closes: a buy covers a short, a sell closes a long.
+function coveredSide(orderSide) {
+  if (orderSide === "BUY") return "SHORT";
+  if (orderSide === "SELL") return "LONG";
+  return null;
+}
+
+function closingSide(heldSide) {
+  if (heldSide === "SHORT") return "BUY";
+  if (heldSide === "LONG") return "SELL";
+  return null;
+}
+
 function summarizeProposal(proposal, run) {
   const p = proposal;
   const events = run.parse.notify.filter((n) => n.ticker === p.ticker);
@@ -237,8 +262,30 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   for (const r of runs) {
     for (const o of r.orders) {
       orders.push({ ...o, at: r.at, sources: sourceLabel(r.sources) });
-      if (!book.has(o.ticker)) {
-        book.set(o.ticker, { ticker: o.ticker, shares: 0, entry: null, stop: o.stop, target: o.target, ticket_id: o.ticket_id, order_id: o.order_id, opened_at: r.at });
+      const held = book.get(o.ticker);
+      if (!held) {
+        const entry = isEntryOrder(o);
+        book.set(o.ticker, {
+          ticker: o.ticker,
+          shares: 0,
+          entry: null,
+          side: entry ? entrySide(o.side) : coveredSide(o.side),
+          stop: o.stop,
+          target: entry ? o.target : o.limit,
+          ticket_id: o.ticket_id,
+          order_id: o.order_id,
+          target_order_id: o.order_id ?? null,
+          opened_at: r.at,
+        });
+        continue;
+      }
+      // A later order with a limit and no target is the resting target at the
+      // broker (buy-to-cover for a short, sell limit for a long), so its limit
+      // is the live target, not the entry order's original number.
+      if (o.limit != null && !isEntryOrder(o) && closingSide(held.side) === o.side) {
+        held.target = o.limit;
+        held.target_order_id = o.order_id ?? null;
+        if (o.stop != null) held.stop = o.stop;
       }
     }
     for (const f of r.fills) {
@@ -302,6 +349,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
         entry: bp.entry,
         stop: ev.stop ?? null,
         target: ev.target ?? null,
+        target_order_id: ev.target_order_id ?? null,
         ticket_id: ev.ticket_id ?? null,
         order_id: ev.order_id ?? null,
         opened_at: ev.opened_at ?? null,

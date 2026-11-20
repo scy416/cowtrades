@@ -272,6 +272,16 @@ test("broker-rebuilt position lists parse in each format Guard writes", () => {
   assert.equal(parseBrokerPositions("Open positions 0; open orders 0.").at_zero, true);
 });
 
+test("a trailing option count never turns a named position line into a flat", () => {
+  // Verbatim 17:00Z line: one named short plus a trailing "(option positions 0, …)".
+  const named = parseBrokerPositions("open positions: AAPL short \u221272 only (option positions 0, exposure 24.8%)");
+  assert.equal(named.present, false, "an unparsed named line must not read as flat");
+  assert.deepEqual(named.positions, []);
+
+  const flat = parseBrokerPositions("Open positions: 0 stocks, 0 options.");
+  assert.equal(flat.at_zero, true);
+});
+
 test("a position count without names never becomes an authoritative list", () => {
   for (const text of [
     "State rebuilt: equity $100,257.40, orders today 6/20, positions 2/3 stocks + 0 options.",

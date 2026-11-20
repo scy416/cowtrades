@@ -375,9 +375,36 @@ test("(b) the 10:45 ET TSLA short is a parse gap, not a discarded cycle", () => 
   assert.ok(tsla, "TSLA must be on the positions panel");
   assert.equal(tsla.shares, 68);
   assert.equal(tsla.entry, 364.06);
-  assert.equal(tsla.target, 353.1);
+  assert.equal(tsla.target, 353.14, "target follows the resting buy-to-cover order, not the entry order");
   assert.equal(s.positions_source.kind, "guard_broker_list");
   assert.equal(s.timeline.find((t) => t.et.slice(11, 16) === "10:45").state, "proposal");
+});
+
+test("the target is the resting order at the broker: TSLA 3412522 @ 353.14", () => {
+  // The entry order carried target 353.10; 3412292 was cancelled in error and
+  // 3412522 was re-placed at 353.14. The live target is the resting order.
+  const s = buildState({ liveRuns: [TSLA_ENTRY, BROKER_1600, CANCEL_ERROR_1615], now: at("2026-11-20T16:20:00Z") });
+  const tsla = s.positions.find((p) => p.ticker === "TSLA");
+  assert.equal(tsla.target, 353.14);
+  assert.equal(tsla.target_order_id, "3412522");
+  assert.equal(tsla.stop, 369.52);
+  assert.notEqual(tsla.target, 353.1);
+});
+
+test("the mirror holds for a long: a resting sell limit becomes the target", () => {
+  const long = run({
+    at: "2026-11-19T16:00:08Z",
+    text: [
+      "ORDER T-20261119-AAPL-01 AAPL BUY 40 @ 231.12 | stop 228.20 | target 236.96 | order_id SO-9911",
+      "FILL T-20261119-AAPL-01 AAPL 40 @ 231.08",
+      "ORDER T-20261119-AAPL-02 AAPL SELL 40 @ 236.50 | target re-placed | order_id SO-9930",
+    ].join("\n"),
+  });
+  const s = buildState({ liveRuns: [long], now: at("2026-11-19T16:20:00Z") });
+  const aapl = s.positions.find((p) => p.ticker === "AAPL");
+  assert.equal(aapl.target, 236.5);
+  assert.equal(aapl.target_order_id, "SO-9930");
+  assert.equal(aapl.stop, 228.2, "a target re-place without a stop keeps the entry stop");
 });
 
 test("(a) a cancelled target order is never parsed as a position close", () => {

@@ -281,7 +281,10 @@ export function parseBrokerPositions(text) {
       authoritative = true;
       const items = positionItems(labelled[1], null);
       if (items.length) found.push(...items);
-      else if (/(?:^|[\s(])(?:0|none|flat)\b/i.test(labelled[1])) zero = true;
+      // Only a segment that starts with the count is a flat statement. Guard also
+      // writes "open positions: AAPL short −72 only (option positions 0, ...)",
+      // where the trailing "0" must not be read as zero stock positions.
+      else if (/^\s*(?:0|none|flat)\b/i.test(labelled[1])) zero = true;
     }
     if (opened) {
       authoritative = true;

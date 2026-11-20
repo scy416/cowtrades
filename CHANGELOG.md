@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-20 13:05 ET / 2026-11-21 02:05 SGT — Positions panel reads the resting target (dashboard only)
+
+- Owner request: the target must be the order resting at the broker (TSLA `3412522` @ 353.14), not the entry order's original number (353.10). `dashboard/lib/state.mjs` now classifies an order by its shape — an entry carries both a stop and a target; a later partial with a limit and no target is the resting target — and adopts that limit plus `target_order_id` whenever it is the closing side of the held position. Side words alone are ambiguous (a short entry can print as `SELL`, a `BUY` can be an entry or a cover).
+- Two live dashboard defects fixed in the same pass: `lib/qca.mjs` requested `events?limit=300` and the API now caps at 100, so every events read returned HTTP 400 and no run parsed; `parseBrokerPositions` read the trailing "option positions 0" as a flat statement, which would have blanked the panel during the 17:00Z cycle.
+- Tests 60 pass, including "the target is the resting order at the broker: TSLA 3412522 @ 353.14", the long mirror and the no-false-flat parse case. Verified against live runs: `AAPL SHORT 72 @ 347.935`, stop `353.15`, target `337.50`, `target_order_id 3412527`.
+- The live book is one short, not two: Guard's 17:00Z text records TSLA covered earlier today at 353.137 (+$742.76). No template, schedule, control or trading change; zero orders.
+
 ## 2026-11-20 12:45 ET / 2026-11-21 01:45 SGT — Flatten covers shorts with a confirmed BUY (Guard v12)
 
 - Owner request before the 15:45 ET flatten: confirm Guard closes the AAPL short (72) and TSLA short (68) with a buy-to-cover for the exact quantity **after** cancelling and confirming the resting cover targets. v11 did not: it exited before cancelling, so resting covers `3412527` (AAPL 72 @ 337.50) and `3412522` (TSLA 68 @ 353.14) could fill alongside the market cover — two independent buys.
