@@ -1,0 +1,21 @@
+{
+  "verified_at": "2026-11-20T13:21:47.896Z",
+  "receipts": [
+    {
+      "name": "guard",
+      "id": "tmpl_08f3a72ad0dc301b9a8760b7",
+      "prompt_matches": true,
+      "unchanged": true,
+      "updated_at": "2026-11-20T21:21:48+08:00",
+      "sha256": "12c9b684d860a55b15934c18e1d798e1bdeaa2d030c13505fe8eeba8c0c37366"
+    },
+    {
+      "name": "coordinator",
+      "id": "tmpl_5394b0ccf0c5de70b541ed70",
+      "prompt_matches": true,
+      "unchanged": true,
+      "updated_at": "2026-11-20T21:21:48+08:00",
+      "sha256": "7928b7d7a65767687a75fe3c5a3601eda1957304e1ea55e5432f475a3bcb04cc"
+    }
+  ]
+}

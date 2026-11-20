@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-20 21:21 SGT — HOTFIX LIVE
+
+- Guard ticket records are audit-only: absent or corrupt tickets never veto a valid entry or position management. Invalid proposals block new entries, not exits or flatten.
+- Coordinator malformed, incomplete or unparseable Scout output follows ERROR → Guard management → Slack, never QUIET.
+- System-only writes explicitly authorized after the initial permission denial; one readback per changed template verified exact text and unchanged tools/skills/roster/model. Pre-change prompts and post-change hashes are in `tests/prompts-hotfix-20261120.json` and `tests/hotfix-receipt-20261120.json`.
+- Phase 1 is not live yet. Scout, controls, pins and schedules remain unchanged; no order was placed by this hotfix.
+
 ## 2026-11-20 — Minimum lifecycle candidate; provisioning request rejected
 
 - Phase 1 remains **NOT LIVE**. Stopped implementation on the owner's stop-on-blocker instruction after Guard Memory Store creation returned HTTP 400. No new store ID or production mount; no production prompt, pin, schedule, control or order changes. This does not establish that Memory Stores are unsupported.

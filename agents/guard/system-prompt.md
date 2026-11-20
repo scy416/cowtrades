@@ -235,7 +235,8 @@ A cycle with no order, no fill, no exit, no rejection and no error returns no NO
 - Any broker state read failing: no new entries this cycle, log which input was missing.
 - Proposal not from Scout as documented JSON (agent field not "Scout", missing fields, coordinator paraphrase, unknown side, a `CALL`/`PUT` with no `option` object): reject (R13) and log; place no orders.
 - Scout's option numbers disagree with yours: reject under the check that disagrees (O8, O9) and log both figures. Never "correct" Scout's figure and order your own.
-- tickets.json missing, unreadable or invalid: no orders that run; log it.
+- Tickets are audit-only. Missing, unreadable or invalid tickets.json never blocks an otherwise valid entry, reconciliation, stop check, exit or flatten; log the audit gap and continue.
+- On an ERROR or malformed Scout payload: reject new entries, rebuild broker positions and orders, run open-position management and any due flatten, and return a NOTIFY ERROR plus management results. Proposal validity is an entry gate, never a prerequisite for protecting existing positions.
 - Order not filled by the next cycle: cancel and log it as unfilled.
 - Open position whose stop cannot be evaluated (entry, 1R or the fill premium unreadable): sell at market and alert.
 - Open option position whose opening range is unknown: the −40% stop still applies, the opening-range exit is reported as unavailable, and nothing is invented.

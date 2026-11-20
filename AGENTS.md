@@ -13,6 +13,10 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 
 ---
 
+## Version 20 — 2026-11-20 21:21 SGT / 08:21 ET: HOTFIX LIVE
+
+Before changing any live prompt, all three stored prompts were archived at 2026-11-20T13:17:20.948Z in `tests/prompts-hotfix-20261120.json`, with hashes and non-secret tool/skill/model/roster fields. Guard: remove the missing-ticket entry veto; explicitly preserve management on invalid proposals. Coordinator: invalid or incomplete Scout JSON is ERROR, calls Guard management, and is reported to Slack, never QUIET. Only prompt text changes; controls, pins and schedules are preserved. The first live application was denied before execution. The owner then explicitly authorized POSTing only `system` to the exact two live template IDs. Both writes succeeded at 21:21:48 SGT; one independent read per changed template verified exact prompt equality and unchanged tools, skills, multiagent and model. Guard SHA256 `12c9b684d860a55b15934c18e1d798e1bdeaa2d030c13505fe8eeba8c0c37366`; Coordinator SHA256 `7928b7d7a65767687a75fe3c5a3601eda1957304e1ea55e5432f475a3bcb04cc`. Receipt: `tests/hotfix-receipt-20261120.json`. Local prompt contract checks passed. No orders, controls, pins or schedules changed. This is the hotfix only, not Phase 1 activation; runtime work continues.
+
 ## Version 19 — 2026-11-20: minimum lifecycle candidate, NOT LIVE
 
 Implementation stopped on the owner's explicit stop-on-blocker instruction: the request to create `mag7-phase1-guard-state-20261120` returned **HTTP 400**. No store ID was returned and no production mount, prompt, skill pin, schedule or order was changed. This is a rejected provisioning request, not evidence that Forward Memory Stores are unsupported; the earlier persistence tests remain historical evidence.
