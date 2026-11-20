@@ -1,0 +1,76 @@
+{
+  "record": "flatten-short-fix-20261120",
+  "captured_at": "2026-11-20T17:44:00Z",
+  "captured_at_sgt": "2026-11-21 01:44 SGT",
+  "captured_at_et": "2026-11-20 12:44 ET",
+  "template": {
+    "name": "Guard",
+    "id": "tmpl_08f3a72ad0dc301b9a8760b7"
+  },
+  "before": {
+    "updated_at": "2026-11-20T21:21:48+08:00",
+    "system_chars": 32804,
+    "prompt_sha256": "12c9b684d860a55b15934c18e1d798e1bdeaa2d030c13505fe8eeba8c0c37366",
+    "title": "Guard — Mag 7 stock and long-option risk gate, execution and reporting agent (v11)",
+    "flatten_text": "`flatten`: sell every open long at market, buy back every open short at market, cancel every open order (resting option targets included), then close every open option — a sell-to-close limit at the contract's current bid first; if it has not filled, retry that limit once; if it is still unfilled after that one retry, sell at market. Never open an option exit with a market order. Then report what was flattened with P&L. This run does not wait for a proposal and does not need Scout. Options are sold, never exercised, even when they are in the money.",
+    "defect": "Exit order: the market cover and the sell of longs came before the cancellation, so a resting cover target could fill alongside the market cover (two independent buys). No cancellation-confirmation step, and the exit quantity was not re-read after cancelling."
+  },
+  "after": {
+    "updated_at": "2026-11-21T01:39:33+08:00",
+    "system_chars": 34642,
+    "prompt_sha256": "313f67b7abce6e48260eae106820f900a33e614068a278582d5b851359bf45d5",
+    "title": "Guard — Mag 7 stock and long-option risk gate, execution and reporting agent (v12)",
+    "flatten_steps": [
+      "1 read live positions and open orders for 5829927 / market 100 and record each short's exact quantity",
+      "2 cancel every open order, record each order_id",
+      "3 confirm every cancellation terminal with a fresh status read; unconfirmed is not cancelled; a cover target that filled first means covering only the remainder",
+      "4 re-read positions; exits are sized from this read",
+      "5 sell every open long at market",
+      "6 cover every open short with a BUY at market, qty exactly the short quantity; never a SELL, never a new short, never a second cover, no partial unless split across lots; retry once then alert",
+      "7 options: sell-to-close at the bid, one retry, then market",
+      "8 re-read and report with P&L, each cancellation's confirmation and each resulting quantity"
+    ],
+    "same_rule_carried_into": [
+      "Open-position management — time stop at 15:45 ET",
+      "Exits — time stop",
+      "Exits — still open after 15:45 ET (15:50 follow-up)",
+      "Kill switches — R10"
+    ]
+  },
+  "verified": {
+    "readback_http": 200,
+    "system_bytes_equal_repo_file": true,
+    "only_system_changed": true,
+    "tools": "Read/Write/Edit + moomoo mcp_toolset — unchanged",
+    "model": "qmodel_38max medium 200000 — unchanged",
+    "vaults": "vault_00vuyztkv9hj44n7lmf7 — unchanged",
+    "mcp_servers": "moomoo https://mcp.moomoo.com/mcp — unchanged",
+    "environment_id": "env_00vvjrnc0mtq9didfiwt",
+    "skills": [],
+    "files": {},
+    "multiagent": null,
+    "control_block_present": "CONTROL = {\"stage\": 2, \"kill\": false}",
+    "test_block_present": "TEST = {\"no_orders\": false}",
+    "status": "active"
+  },
+  "flatten_schedule": {
+    "id": "sched_31033bc093b8b3b53cf2a2c2",
+    "name": "mag7-flatten-2026-11-19-to-25",
+    "status": "active",
+    "cron": "45 15 * * 1-5",
+    "timezone": "America/New_York",
+    "next_run_at": "2026-11-20T20:45:00Z",
+    "sink": "im_channel C0CKNNTBD6C"
+  },
+  "live_book_at_record": [
+    { "symbol": "AAPL", "side": "SHORT", "qty": 72, "entry": 347.935, "resting_cover_target": { "order_id": "3412527", "price": 337.5 } },
+    { "symbol": "TSLA", "side": "SHORT", "qty": 68, "entry": 364.06, "resting_cover_target": { "order_id": "3412522", "price": 353.14 } }
+  ],
+  "orders_placed_by_this_change": 0,
+  "slack": {
+    "requested_text": "FLATTEN SHORT FIX LIVE",
+    "delivered": false,
+    "reason": "Auto-mode classifier blocked sending the notice into the Slack-bound session (twice: sensitive identifiers, then retry-after-block). Not retried. Needs the owner's explicit go-ahead in-session."
+  },
+  "platform_note": "REST PATCH and PUT on /api/v1/forward/templates/<id> return 405; POST on the same item route is the template update path and returned 200 with the new updated_at."
+}

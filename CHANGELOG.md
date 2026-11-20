@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-20 12:45 ET / 2026-11-21 01:45 SGT — Flatten covers shorts with a confirmed BUY (Guard v12)
+
+- Owner request before the 15:45 ET flatten: confirm Guard closes the AAPL short (72) and TSLA short (68) with a buy-to-cover for the exact quantity **after** cancelling and confirming the resting cover targets. v11 did not: it exited before cancelling, so resting covers `3412527` (AAPL 72 @ 337.50) and `3412522` (TSLA 68 @ 353.14) could fill alongside the market cover — two independent buys.
+- **Guard v11 → v12 live** (`updated_at 2026-11-21T01:39:33+08:00`, 34,642 chars, sha256 `313f67b7…`). `## Special runs` flatten is now eight ordered steps: read positions/orders → cancel all → **confirm each cancel terminal** (unconfirmed is not cancelled; a cover that filled first means covering only the remainder) → re-read and size from that read → sell longs → **cover each short with a BUY for exactly the short quantity, never a SELL, never a second cover** → options bid-limit/retry/market → re-read and report.
+- Same rule carried into the 15:45 time stop, `## Exits` time stop, the 15:50 follow-up and R10 so the prompt cannot contradict itself. Stock entries, stock stop exits and option logic unchanged; only the title marker and those lines moved.
+- Pre-change capture `tests/prompts-flatten-20261120.json` (Guard v11 sha256 `12c9b684…`, Scout `91ba1866…`, Coordinator `7928b7d7…`). Readback byte-identical to the repo file; tools, model, vault, MCP, environment, skills, files, multiagent, `CONTROL` and `TEST` unchanged; `env_00vvjrnc0mtq9didfiwt`, active. Receipt `tests/flatten-short-fix-20261120.json`.
+- Flatten schedule re-read: `sched_31033bc093b8b3b53cf2a2c2` active, cron `45 15 * * 1-5` ET, next fire `2026-11-20T20:45:00Z`, sink `C0CKNNTBD6C`. Unchanged.
+- Platform note: `PATCH`/`PUT` on `/api/v1/forward/templates/<id>` return 405; `POST` on that item route is the update path (200).
+- **Slack "FLATTEN SHORT FIX LIVE" not sent**: refused twice by the auto-mode classifier on the Slack-session route, not retried; needs the owner's explicit go-ahead in-session.
+- Scout v12, Coordinator v9, eight schedules, Stage 2, kill false, no_orders false all unchanged. Zero orders placed.
+
 ## 2026-11-20 22:05 SGT / 09:05 ET — Runtime packaged, Phase 1 NOT LIVE
 
 - Built the broker-port runtime: management before Scout, independent assertion audit, sizing, fresh-quote limit entry, fill confirmation, one TP, fixed-fill-haircut ratchet, cancel confirmation before exits, option limit/retry/market and stock market flatten. SCALP exits exactly 30 minutes after the first fill. Tickets are never runtime prerequisites; no Memory Store is used.
