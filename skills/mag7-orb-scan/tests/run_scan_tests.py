@@ -235,6 +235,7 @@ class DataIntegrity(BaseCase):
     def test_stale_quote(self):
         data = payload()
         data["now_utc"] = "2026-11-19T15:28:00Z"
+        data["tickers"]["QQQ"]["quote"]["ts"] = data["now_utc"]
         row = run_scan(data)["AAPL"]
         self.assertFalse(row["pass"])
         self.assertIn("stale quote", row["reason"])
@@ -557,6 +558,74 @@ class ClockFormats(BaseCase):
         out = self._window_only("0")
         self.assertEqual(out.returncode, 2)
         self.assertIn("must be positive", out.stderr)
+
+
+class NumericIntegrity(BaseCase):
+    def test_all_epoch_units_and_iso_offsets_match(self):
+        expected = scan.parse_ts(NOW, "now")
+        seconds = int(expected.timestamp())
+        for unit in (1, 1000, 1000000, 1000000000):
+            for value in (seconds * unit, str(seconds * unit)):
+                with self.subTest(value=value):
+                    self.assertEqual(scan.parse_ts(value, "now"), expected)
+        for value in ("2026-11-19T10:20:00-05:00", "2026-11-19T23:20:00+08:00", NOW.lower()):
+            self.assertEqual(scan.parse_ts(value, "now"), expected)
+
+    def test_invalid_epochs_are_refused(self):
+        for value in (0, -1, True, None, float("nan"), float("inf"), "NaN", "Infinity"):
+            with self.subTest(value=value), self.assertRaises(scan.ScanError):
+                scan.parse_ts(value, "now")
+
+    def test_nonfinite_prices_are_refused(self):
+        for value in (float("nan"), float("inf"), -float("inf")):
+            data = payload()
+            data["tickers"]["AAPL"]["quote"]["last"] = value
+            with self.subTest(value=value), self.assertRaises(scan.ScanError):
+                run_scan(data)
+
+    def test_zero_and_crossed_quotes_are_refused(self):
+        for changes in ({"bid": 0}, {"ask": -1}, {"bid": 240, "ask": 230}):
+            data = payload()
+            data["tickers"]["AAPL"]["quote"].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(scan.ScanError):
+                run_scan(data)
+
+    def test_future_bar_cannot_override_clock_with_closed_flag(self):
+        data = payload()
+        data["tickers"]["AAPL"]["bars_15m"][2]["close"] = 232.30
+        data["tickers"]["AAPL"]["bars_15m"].append(
+            bar("2026-11-19T15:30:00Z", 233, 240, 232, 239, closed=True))
+        row = run_scan(data)["AAPL"]
+        self.assertFalse(row["pass"])
+        self.assertEqual(row["last_15m_end_et"], "10:15")
+
+    def test_chase_uses_unrounded_numbers(self):
+        data = payload()
+        data["tickers"]["AAPL"]["quote"]["last"] = 232.40 * 1.0100001
+        row = run_scan(data)["AAPL"]
+        self.assertEqual(row["chase_pct"], 1.0)
+        self.assertFalse(row["pass"])
+        self.assertEqual(row["failed_condition"], 4)
+
+    def test_invalid_entry_counts_are_refused(self):
+        for count in (True, -1, 0.5, "0", None):
+            data = payload()
+            data["entries_today"]["AAPL"] = count
+            with self.subTest(count=count), self.assertRaises(scan.ScanError):
+                run_scan(data)
+
+    def test_qqq_freshness_is_checked(self):
+        for stamp in ("2026-11-19T15:10:00Z", "2026-11-19T15:21:00Z"):
+            data = payload()
+            data["tickers"]["QQQ"]["quote"]["ts"] = stamp
+            with self.subTest(stamp=stamp), self.assertRaises(scan.ScanError):
+                run_scan(data)
+
+    def test_qqq_open_must_be_positive(self):
+        data = payload()
+        data["tickers"]["QQQ"]["open_0930"] = 0
+        with self.assertRaises(scan.ScanError):
+            run_scan(data)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ name: mag7-orb-scan
 description: Deterministic, read-only opening-range scan for the Magnificent 7 (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) plus a QQQ market filter. Normalises quotes and today's 15-minute candles into one JSON input, then evaluates the PRD entry conditions 1-5 and 7 in both directions — breakout above the opening-range high and breakdown below the opening-range low — with plain arithmetic, and prints pass/fail per ticker and side with every number it used. Includes a second script that picks one long call or long put contract from a chain snapshot by expiry, delta, open interest, spread and a premium cap. Proposes nothing and orders nothing.
 allowed-tools: Bash, Read, Write
 metadata:
-  version: 2.2.0
+  version: 2.2.1
   requires:
     mcp_servers:
       - moomoo
@@ -17,6 +17,12 @@ collects data and relays the verdict; it does not compute or re-derive percentag
 
 `scripts/scan.py` is standard-library Python 3.8+. It makes no network calls, holds no credentials
 and has no order capability. It reads one JSON file and prints one table.
+
+## Deployment status
+
+Version 2.2.1 is local hardening of the legacy strategy, not the approved bullish Phase 1 release.
+The production Scout remains pinned to `1795042420477373`; Guard has no skill bound.
+Do not treat local test results as evidence that the cloud runtime uses these scripts.
 
 ## Universe
 
@@ -66,12 +72,12 @@ Prints `OPEN …` or `CLOSED …`, then the market clock in UTC/ET/SGT with its 
 against the sandbox clock. Outside the window, emit HOLD for all seven tickers and stop: no quotes
 are fetched.
 
-`--now` accepts all three forms and does not care that the shell hands it a string: 13-digit epoch
-milliseconds (`1795108532128`), 10-digit epoch seconds (`1795108532`) and ISO-8601 with `Z` or an
-offset (`2026-11-19T15:20:00Z`). A numeric string is converted as an epoch before any ISO parsing is
-attempted, which is what the 2026-11-19 live failure needed: the scheduled cycle passed
-`--now 1795108532128`, the value reached the parser as a string, and every cycle from 12:00 ET exited
-2 with no verdict.
+`--now` accepts modern Unix epoch seconds, milliseconds, microseconds and nanoseconds, as numbers
+or numeric strings, plus ISO-8601 with `Z`, `z` or an explicit offset. Numeric strings take the epoch
+path before ISO parsing. Reject non-finite, non-positive and timezone-free timestamps. These are Unix
+epoch units, not permission to interpret elapsed session counters such as `traded_seconds` as epochs.
+The 19 November event review found numeric-string failures as early as 10:15 ET; the 12:15 ET value
+`1795108532128` was another instance, not the first failure.
 
 If the market clock cannot be obtained at all, run nothing: emit HOLD for all seven tickers with
 the reason `market clock unavailable`. Never fall back to the sandbox clock.
@@ -154,7 +160,7 @@ One object. Any other shape, a missing key or a naive timestamp is a hard error 
 
 | Field | Rule |
 | --- | --- |
-| `now_utc` | Required. The **market clock**: ISO-8601 with `Z` or an offset, or epoch ms/s. Copy it from `quote_market_state` or the newest QQQ quote; never from the sandbox. Drives condition 1 and the freshness test. |
+| `now_utc` | Required. The **market clock**: ISO-8601 with `Z` or an offset, or epoch s/ms/us/ns. Copy it from `quote_market_state` or the newest QQQ quote; never from the sandbox. Drives condition 1 and the freshness test. |
 | `market_clock_source` | Required, non-empty. The tool and field `now_utc` came from, e.g. `quote_market_state.US.server_time` or `quote_snapshot.US.QQQ.update_time`. A missing or blank source is a hard error: an origin-less clock is a sandbox clock. |
 | `system_clock` | Optional ISO-8601 UTC, the sandbox clock. Used only to measure disagreement. Skew over 2 minutes sets `skew_flag`; skew over 15 minutes is a hard error (exit 2), because one of the two clocks is wrong and the scan will not pick one. |
 | `entries_today` | Optional map, ticker to count. Absent means no entry is recorded for that ticker, and the scanner says so; Guard's R8 remains the authority against the broker. |
@@ -163,9 +169,11 @@ One object. Any other shape, a missing key or a naive timestamp is a hard error 
 | `tickers.*.bars_15m` | Required, non-empty. Each bar: `end`, `open`, `high`, `low`, `close`, optional `closed`. `end` must fall on a 15-minute boundary in ET; duplicates are an error. |
 | `tickers.QQQ.open_0930` | Required for QQQ only. |
 
-`end` and `ts` accept ISO-8601 (`Z` or offset), 13-digit epoch milliseconds or 10-digit epoch
-seconds, so moomoo's `time_key` and `update_time` can be copied straight in. A timestamp without a
-timezone is rejected: ET is never inferred from a bare clock time.
+`end` and `ts` accept the same epoch units and ISO-8601 offsets as `--now`. Copy actual timestamp
+fields unchanged; never infer ET from a bare clock. All prices must be finite, quotes positive and
+not crossed, and opening ranges satisfy `0 < low <= high`. Entry counts must be non-negative
+integers. QQQ must have a positive open and a fresh quote during the entry window. A future bar
+cannot become closed through a supplied `closed: true`. Chase checks use unrounded prices.
 
 ## Output
 
@@ -240,8 +248,8 @@ One JSON object:
 Per contract, `code`, `expiry`, `type`, `strike`, `bid` and `ask` are required. `delta` is used when
 present and never invented when absent unless `iv` and `stock_last` are both supplied. `open_interest`
 is required for the open-interest filter: a missing value drops the contract rather than being read
-as zero or as enough. `standard` defaults to true and `false` drops the contract. `ts` defaults to
-`now_utc`.
+as zero or as enough. `standard` defaults to true and `false` drops the contract. A missing, invalid,
+future or older-than-120-second `ts` drops the contract; it never defaults to `now_utc`.
 
 ### Option output
 
@@ -258,7 +266,7 @@ as zero or as enough. `standard` defaults to true and `false` drops the contract
 `no two-sided quote`, `ask below bid`, `open interest N under 500`, `spread N% of mid over 5.00%`,
 `delta missing and cannot be derived`.
 
-Numbers: `limit` = mid + 0.25 × (ask − bid), to 2 decimals, so it stays below the ask; `premium` =
+Numbers: `limit` = mid + 0.25 × (ask − bid), to 4 decimals, so it stays below the ask; `premium` =
 `limit` × 100. The step-out rule is in the output's `reason` as `stepped out to strike X, delta Y,
 $Z` — same expiry, one strike further out, delta magnitude never under 0.35 and never higher than
 the contract that failed the cap.
@@ -272,7 +280,10 @@ recomputes spread, limit and premium from its own snapshot and rejects if its fi
 python3 tests/run_scan_tests.py
 ```
 
-57 cases. The long side keeps its 42: each condition pass and fail, both width boundaries, the 1.0%
+66 cases, including 9 numeric-integrity regressions: epoch s/ms/us/ns and offset equivalence,
+invalid epochs, non-finite prices, positive uncrossed quotes, future bars marked closed, unrounded
+chase boundaries, invalid entry counts, QQQ freshness and a positive QQQ open.
+The long side keeps its 42: each condition pass and fail, both width boundaries, the 1.0%
 chase boundary, unclosed and time-inferred bars, stale quotes, missing opening-range bars, missing
 tickers, naive timestamps, misaligned bar times, epoch ms and s, the CLI window check and the exit-2
 path, and the clock cases — in-window, out-of-window, missing market clock, missing or blank clock
@@ -291,7 +302,9 @@ numeric form, a numeric `now_utc` inside the input file, and `"0"` refused with 
 python3 tests/run_option_tests.py
 ```
 
-34 cases for the option selector. Selection: the delta closest to 0.50 wins, the limit is mid plus a
+39 cases for the option selector, including 5 timestamp-integrity tests covering epoch units and
+offsets, invalid epochs, missing timestamps, future quotes and the exact 120-second boundary.
+Selection: the delta closest to 0.50 wins, the limit is mid plus a
 quarter spread and the premium is a hundred times the limit, the limit stays below the ask, and puts
 use the same rule with a negative delta. Filters: an expiry under 5 days is skipped and one with no
 expiry far enough out trades the stock, a 30%-wide spread is dropped, thin and missing open interest

@@ -150,6 +150,8 @@ test("equity and day pnl are picked out of Guard prose", () => {
   ].join("\n"));
   assert.equal(p.equity, 100000);
   assert.equal(p.dayPnl, 0);
+  assert.equal(parseRun("P&L: stock $0.00, option $0.00, day total $0.00.").dayPnl, 0);
+  assert.equal(parseRun("P&L: day total $-150.25.").dayPnl, -150.25);
 });
 
 test("scout proposal json lines are kept but never make a run payload on their own", () => {
@@ -161,4 +163,31 @@ test("scout proposal json lines are kept but never make a run payload on their o
 
 test("normalizeText collapses trailing whitespace noise", () => {
   assert.equal(normalizeText("  a  \r\n\n\n b  "), "a \n b");
+});
+
+test("repeated NOTIFY rejections and inline notifications are parsed once", () => {
+  const aapl = "NOTIFY REJECT 2026-11-19T18:15:25Z AAPL R4 quote_ts 18:15:25Z is 5m34s old (>2min)";
+  const p = parseRun(`${aapl}\n${aapl}\nGuard cycle complete. NOTIFY: REJECT 2026-11-19T19:00:43Z TSLA entry-checklist-4 price below ORL, past the chase limit`);
+  assert.equal(p.notify.length, 2);
+  assert.equal(p.notify[0].ticker, "AAPL");
+  assert.equal(p.notify[1].ticker, "TSLA");
+  assert.equal(p.notify[1].rule, "ENTRY-CHECKLIST-4");
+});
+
+test("approval is distinct from an order or fill", () => {
+  const p = parseRun("NOTIFY APPROVE T-20261119-AAPL-01 AAPL R1-R13 passed; current quote and breakout verified");
+  assert.equal(p.notify.length, 1);
+  assert.equal(p.notify[0].type, "APPROVE");
+  assert.equal(p.notify[0].reason, "R1-R13 passed; current quote and breakout verified");
+});
+
+test("Scout JSON is preserved without stripping arithmetic or markup from reasons", () => {
+  const proposal = { agent: "Scout", ticker: "TSLA", side: "SHORT", reason: "quote_last >= ORL * 0.99 is FALSE" };
+  const p = parseRun(JSON.stringify(proposal));
+  assert.deepEqual(p.proposals, [proposal]);
+  for (const ticker of [123, {}, null, "<script>"]) {
+    assert.equal(parseRun(JSON.stringify({ ...proposal, ticker })).proposals.length, 0);
+  }
+  assert.equal(parseRun(JSON.stringify({ ...proposal, agent: "Guard" })).proposals.length, 0);
+  assert.equal(parseRun("null").proposals.length, 0);
 });

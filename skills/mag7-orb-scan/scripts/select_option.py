@@ -40,8 +40,8 @@ delta comparison in this script is on the magnitude: a put at -0.51 is treated
 as 0.51. `iv` may be a decimal (0.31) or a percentage (31.5); a value above 3.0
 is read as a percentage. `open_interest` is required for the OI filter;
 a contract without it is dropped rather than guessed. `standard` defaults to
-true; false is dropped (non-standard contracts are not traded). `ts` defaults to
-`now_utc`; if present and older than 120 seconds the contract is dropped.
+true; false is dropped (non-standard contracts are not traded). Missing, invalid,
+future or older-than-120-second quote timestamps drop the contract.
 """
 
 import argparse
@@ -75,11 +75,11 @@ class OptError(Exception):
 
 
 def _from_epoch(value, where):
-    # Same rule as scan.py: 13 digits is milliseconds, 10 is seconds.
     number = float(value)
-    if number <= 0:
-        raise OptError("%s must be positive, got %r" % (where, value))
-    seconds = number / 1000.0 if abs(number) > 1e11 else number
+    if not math.isfinite(number) or number <= 0:
+        raise OptError("%s must be positive and finite, got %r" % (where, value))
+    divisor = 1e9 if number >= 1e17 else 1e6 if number >= 1e14 else 1e3 if number >= 1e11 else 1
+    seconds = number / divisor
     try:
         return dt.datetime.fromtimestamp(seconds, dt.timezone.utc)
     except (OverflowError, OSError, ValueError):
@@ -301,12 +301,18 @@ def evaluate(job):
             keep = False
             note.append("non-standard contract")
         quote_age = None
-        if c["ts"] is not None:
+        if c["ts"] is None:
+            keep = False
+            note.append("quote timestamp missing")
+        else:
             try:
                 quote_age = (now - parse_ts(c["ts"], "contract ts")).total_seconds()
             except OptError:
                 keep = False
                 note.append("quote timestamp unreadable")
+        if quote_age is not None and quote_age < 0:
+            keep = False
+            note.append("quote timestamp is in the future")
         if quote_age is not None and quote_age > settings["max_quote_age_seconds"]:
             keep = False
             note.append("quote is %.0f s old" % quote_age)

@@ -42,8 +42,9 @@
         <div class="body"></div>
       </article>
       <article class="card" id="card-counts">
-        <h2>Runs &amp; orders</h2>
+        <h2>Runs, proposals &amp; orders</h2>
         <div class="body"></div>
+        <p class="note">Entry proposals include stock buys, shorts, calls and puts. A proposal is not an order or a fill.</p>
       </article>
     </div>
 
@@ -52,11 +53,13 @@
       <div class="timeline" id="timeline"></div>
       <div class="legend">
         <span class="chip quiet">quiet</span>
-        <span class="chip buy">buy</span>
+        <span class="chip proposal">entry proposal</span>
+        <span class="chip review">review</span>
         <span class="chip error">error</span>
         <span class="chip missed">missed</span>
         <span class="chip pending">pending</span>
       </div>
+      <p class="note timeline-note">Quiet = all seven stocks HOLD, no open positions reported, and Guard not called. HOLD can mean a failed rule, missing data or a closed entry window — not necessarily a calm market. Review = Guard checked the cycle or managed positions without a reported entry proposal.</p>
     </article>
 
     <div class="row two">
@@ -97,7 +100,8 @@
     </div>
 
     <article class="card">
-      <h2>Flatten &amp; daily report</h2>
+      <h2>Cycle summaries &amp; daily reports</h2>
+      <p class="note">Prices, Scout’s reasons and Guard’s decisions from received messages. Missing details are labelled, not inferred. Daily reports include the available same-day proposals; expand the original messages to verify.</p>
       <div class="list" id="extra"></div>
     </article>
   </section>

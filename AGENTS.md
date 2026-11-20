@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-20 02:00 SGT / 2026-11-19 13:00 ET (18:00 UTC)** — **Stage 2, schedules live, no orders yet.** Scout v11 (short mirror, `side: BUY|SHORT|HOLD`, one permitted epoch→ISO conversion), Guard v9 (software stops with the 1R trail, mirrored R5–R13 for shorts), Coordinator **v9** — the gate counts every line whose `side` is *not* `"HOLD"`, so a SHORT, and Phase B's CALL and PUT actions, reach Guard without another gate edit; status lines now read `entries=`. The 19 November zero-trade session was a clock-parsing bug in `scan.py` (numeric `--now` string rejected as a timestamp), now fixed and tested at 57 cases. Phase A is closed: the summary reached Slack through the Slack-bound Coordinator session, not a script. Phase B (long options) is next. Earlier: Version 12 at 16:05 SGT (`.env.example` deleted, secret rules), Version 11 at 15:55 SGT (dashboard reads QCA `/api/v1/forward` and Slack live), Version 10 at 08:10 SGT Nov 19 (trading unlocked, seven schedules, 121 planned fires, Slack `im_channel` sinks).
+Snapshot: **2026-11-20, after 16:59 SGT / 03:59 ET schema inspection — Phase 1 NOT LIVE.** Production remains **Scout v12, Guard v11, Coordinator v9**, Stage 2, `CONTROL kill=false`, `TEST no_orders=false`, eight schedules unchanged. Scout still pins skill `1795042420477373`; Guard has no skill binding. Old directional SHORT/PUT entries, −1.5% daily / −5% drawdown limits, Scout-first routing and the missing-ticket contradiction remain unchanged. Release gates failed on broker-only reconstruction requirements; do not claim the new strategy, risk limits or defect fixes are live. Local legacy scanner/selector v2.2.1 has 66/39 passing tests; dashboard has 39 and clearer proposal/report evidence. No orders or new runtime storage in this change. See Version 17 below and `docs/PRD.md` for approved versus delivered scope.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -10,6 +10,49 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 - **Do not create or restore env example files.** There is no `.env.example` in this repo and none may be added. The required variable names are documented in `README.md` → Setup, with a one-line description each and no values.
 - **Do not rewrite the owner's `.env`.** It is written `KEY=value` by hand. Loaders must tolerate surrounding spaces and quotes, but the file itself is the owner's to edit.
 - Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
+
+---
+
+## Version 17 — 2026-11-20 17:01 SGT / 04:01 ET (09:01 UTC): Phase 1 blocked, local fixes only
+
+**No production release.** The owner approved bullish Phase 1 only, with no new storage and a 22:15 SGT release gate. The broker-only prerequisites were not green, so the current configuration is retained rather than releasing a partial or weaker strategy. This entry is a delivery record, not a new agent prompt version.
+
+### Production state verified, not changed
+
+| Agent | Template | Stored prompt version / updated_at (+08:00) | SHA256 |
+| --- | --- | --- | --- |
+| Scout | `tmpl_c772eb2527667a9b38011288` | v12 / `2026-11-20T02:18:48+08:00` | `91ba1866fa363b6420dffc1e79eb5983db4a00187c47a474e39acf2a1cb5a03b` |
+| Guard | `tmpl_08f3a72ad0dc301b9a8760b7` | v11 / `2026-11-20T02:48:08+08:00` | `c9b3423d0a196f2ca62012af7bcdf294306e435d60ce3a8adf3e32f097a88eef` |
+| Coordinator | `tmpl_5394b0ccf0c5de70b541ed70` | v9 / `2026-11-20T01:56:46+08:00` | `c25b2388a2e2f5f08b539ac71aa2cfa67c6afa0ad2438f0ff243dc4f1501be4e` |
+
+Scout skill remains `skill_00vwsuddnwc1ssahe23c` pinned `1795042420477373`; Guard skills remain empty. `CONTROL = {"stage": 2, "kill": false}` and `TEST = {"no_orders": false}` were not flipped. No production prompt, model, tool policy, Vault, environment, control or schedule was written. The new −8% daily/$75,000 floor, long-only direction and management-first ordering are **not** active; the old rules remain. No pre-change prompt copy was needed because no production prompt changed.
+
+### Evidence and release blockers
+
+- Read-only template `tmpl_e976882fac2f04178e14bb83`, session `sess_00w1tv1scmxogqu0hlth`: nine read calls, zero mutations, 2.11 credits. Exact account 5829927/name/market_id 100 verified; net assets $100,000, empty positions and complete empty history page. `sim_trade_cash_info` supplied `total_asset` but no day P&L/day-start NAV/history; realised/unrealised fields were null. Daily adjusted bars, 5-minute/15-minute bars, option chain metadata and historical IV were read. Empty order history does not prove fill-time or note readback.
+- Schema-only template `tmpl_d1a39359876e44e657d97598`, session `sess_00w1uv8v7979cgl3wf8h`: zero tool calls, 2.58 credits, final `evt_00w1vbiv16igxqh84h5a` at `2026-11-20T08:59:49Z`. All MCP tools approval-gated; none invoked or approved. `sim_trade_input_order` exposes `text` up to 100 bytes, market/limit and extended-hours enums. No structured response schema establishes `text` readback or actual fill time. No historical bid/book API or simulated equity-history API is exposed. Realtime books, recent trades and OHLC are not complete historical executable bids.
+- The first probe filtered tools by read permissions, so its missing-tool list alone was not conclusive. The second examined registered metadata without that allowlist and without executing anything. Findings describe the exposed interface, not universal broker capability.
+- Current NAV cannot preserve a historical daily stop or permanent $75,000 floor breach after recovery. Historical price maxima alone cannot preserve prior sentiment tightening or cumulative unique TP extensions. These must be reconstructible before a no-storage release; no substitute or new storage was introduced.
+- The +30% ladder boundary can lower a naive stop from just below +25% to +23%; acceptance must test the maximum historical candidate stop, not only the piecewise function evaluated at the best price. Complete executable-price coverage remains a prerequisite.
+- An entry `text` tag fits `TREND`/`SCALP`, but readback must be tested. If it cannot be recovered, the smallest alternative is a durable order-ID/setup mapping, which requires an explicit change to the no-new-storage constraint. No such mapping was added.
+
+Both probe sessions ended idle with no schedules. They are capability investigations, **not** the requested isolated full-strategy acceptance dry run. The optional premarket one-share AAPL test was skipped because actual fill/readback and reconciliation were unverified; no option, native-stop or other order test ran. Native stops remain Phase 2.
+
+### Completed locally
+
+- Dashboard: “Entry proposals” versus “Submitted orders”; plain-English Scout/Guard decisions, price provenance, explicit missing limits/reasons, approval/order/fill distinctions and same-day daily-report rollups. HOLD/raw expanders survive polling, text is escaped and mobile layout checked. Quiet is the Coordinator's reported status, not independent proof that all seven proposals were valid. The prior night had two SHORT proposals (AAPL R4 stale quote; TSLA chase violation), not two buys/orders. Neither rejection was a missing-ticket block.
+- Legacy scanner: numeric/string epoch s/ms/us/ns and ISO offsets; reject non-finite inputs, non-positive/crossed quotes and invalid entry counts; validate positive QQQ open/freshness and opening-range ordering; ignore future bars even if marked closed; use unrounded chase comparisons.
+- Legacy selector: the same timestamp units; missing, invalid, future and over-age quote timestamps drop contracts instead of assuming freshness. Existing legacy strategy remains; no TREND/SCALP implementation is claimed.
+- `SKILL.md` v2.2.1 documents these local changes, freshness and actual precision. It is **not uploaded or pinned**. Forward multipart skill/version upload REST endpoints were found; the absence of an MCP upload tool is not an absence of a REST upload route.
+- Deterministic suites: scanner **66**, selector **39**, dashboard **39** passed, **144 total**. These are local legacy/dashboard regressions, not evidence of new strategy acceptance or production runtime parity.
+
+### Not completed or deployed
+
+The new bullish TREND/SCALP scanner/selector, IV-aware sizing, risk/ratchet code, full malformed/unknown/numerical proposal validator, management-first routing through flatten, audit-only ticket correction, immutable package pinning and full no-order strategy dry run remain incomplete. In particular, local arithmetic fixes do not prevent the live model from contradicting its numbers. The known malformed-JSON-to-quiet and missing-ticket defects remain in production under the owner's keep-current-config fallback.
+
+The 19 November event review found numeric clock failures as early as 10:15 ET (not first at 12:00), malformed NVDA JSON at 13:00 still labelled quiet, and later numerical assertions contradicting their own values. Daily reports omitted earlier rejections because session-local files were missing. “No trading impact” was specific to a flat run, not a reliable claim for future positions.
+
+The approved Phase 1 specification and Phase 2 weekend-only plan are in `docs/PRD.md`. Phase 2 includes spreads, hedges, native stop/OCO tests, verified cross-session Forward Memory Stores if necessary, and refined IV rank. Nothing in that plan is activated. Commit/push and Slack delivery evidence are recorded after the delivery operations succeed; this record does not assume their success.
 
 ---
 

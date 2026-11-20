@@ -40,6 +40,7 @@ const RE = {
   fill: new RegExp(`^FILL\\s+(\\S+)\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)`, "i"),
   stop: new RegExp(`^STOP\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)\\s*\\|\\s*order_id\\s*(\\S+)`, "i"),
   exit: new RegExp(`^EXIT\\s+(${TICKER})\\s+(\\d+)\\s*@\\s*([\\d.,]+)\\s*\\|\\s*(.+?)\\s*\\|\\s*P&L\\s*(-?[\\d.,]+)`, "i"),
+  approve: new RegExp(`^(?:APPROVE|ACCEPT)\\s+(\\S+)\\s+(${TICKER})\\s+(.+)$`, "i"),
   reject: new RegExp(`^REJECT\\s+(\\S+)\\s+(${TICKER})\\s+(\\S+)\\s*(.*)$`, "i"),
   error: /^ERROR\s+(.+?)\s*\|\s*(.*)$/i,
   r9: /^R9 TRIGGERED\s+day_pnl\s+(-?[\d.,]+)\s*\|\s*(.*)$/i,
@@ -47,7 +48,7 @@ const RE = {
   nostop: new RegExp(`^NO-STOP\\s+(${TICKER})\\s*(.*)$`, "i"),
   ordersPlaced: /ORDERS PLACED:\s*(\d+)/i,
   equity: /equity[^0-9$]{0,16}\$?([\d,]+(?:\.\d+)?)/i,
-  dayPnl: /day[\s_]*(?:p\s*&\s*l|pnl)[^0-9-]{0,16}(-?[\d,]+(?:\.\d+)?)/i,
+  dayPnl: /(?:day[\s_]*(?:p\s*&\s*l|pnl)[^0-9-]{0,16}|day total\s*[:=]?\s*\$)(-?[\d,]+(?:\.\d+)?)/i,
 };
 
 export function parseRun(text) {
@@ -62,7 +63,15 @@ export function parseRun(text) {
   };
   const body = String(text || "");
   for (const raw of body.split(/\r?\n/)) {
-    const line = cleanLine(raw);
+    const json = raw.trim();
+    if (json.startsWith("{") && json.endsWith("}")) {
+      try {
+        const obj = JSON.parse(json);
+        if (obj?.agent === "Scout" && typeof obj.ticker === "string" && /^[A-Z][A-Z.]{0,6}$/.test(obj.ticker)) out.proposals.push(obj);
+      } catch {}
+      continue;
+    }
+    const line = cleanLine(raw).replace(/^.*?\bNOTIFY\s*:?\s+(?=(?:REJECT|APPROVE|ACCEPT|ORDER|FILL|EXIT|ERROR)\b)/i, "");
     if (!line) continue;
 
     let m;
@@ -149,6 +158,10 @@ export function parseRun(text) {
       });
       continue;
     }
+    if ((m = line.match(RE.approve))) {
+      out.notify.push({ type: "APPROVE", ref: m[1], ticker: m[2].toUpperCase(), reason: m[3].trim() });
+      continue;
+    }
     if ((m = line.match(RE.reject))) {
       out.notify.push({
         type: "REJECT",
@@ -175,16 +188,9 @@ export function parseRun(text) {
       out.notify.push({ type: "NO-STOP", ticker: m[1].toUpperCase(), detail: m[2].trim() });
       continue;
     }
-    if (line.startsWith("{") && line.endsWith("}")) {
-      try {
-        const obj = JSON.parse(line);
-        if (obj && obj.ticker) out.proposals.push(obj);
-      } catch {
-        // not a proposal line
-      }
-    }
   }
 
+  out.notify = [...new Map(out.notify.map((n) => [JSON.stringify(n), n])).values()];
   const eq = body.match(RE.equity);
   if (eq) out.equity = num(eq[1]);
   const dp = body.match(RE.dayPnl);

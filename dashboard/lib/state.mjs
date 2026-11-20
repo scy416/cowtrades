@@ -72,6 +72,127 @@ function matchSlot(slots, at) {
   return slots.find((s) => Math.abs(s.at.getTime() - t) < 7.5 * 60 * 1000) || null;
 }
 
+function plainEnglish(text) {
+  return String(text || "")
+    .replace(/\bORL\b/g, "opening-range low")
+    .replace(/\bORH\b/g, "opening-range high")
+    .replace(/\bQQQ\b/g, "QQQ (market filter)")
+    .replace(/\bquote_ts\b/g, "quote timestamp")
+    .replace(/\bquote_last\b/g, "latest stock price")
+    .replace(/\b15m\b/g, "15-minute")
+    .replace(/\s+Logged:[\s\S]*$/i, "")
+    .trim();
+}
+
+function price(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function summarizeProposal(proposal, run) {
+  const p = proposal;
+  const events = run.parse.notify.filter((n) => n.ticker === p.ticker);
+  const rejected = events.find((n) => n.type === "REJECT");
+  const approved = events.find((n) => n.type === "APPROVE");
+  const order = events.find((n) => n.type === "ORDER" && (n.side === "BUY" || p.side === "SHORT"));
+  const fill = events.find((n) => n.type === "FILL" && (order || ["BUY", "SHORT"].includes(p.side)));
+  const escapedTicker = p.ticker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prose = run.text.split(/\r?\n/).filter((line) => !line.trim().startsWith("{")).join("\n");
+  const statement = prose.match(new RegExp(`\\b${escapedTicker}\\s+(BUY|SHORT|CALL|PUT)(?: stock)? proposal:?\\s+([^\\n]+)`, "i"));
+  const guardText = statement?.[2] || "";
+  const explicitApproval = /^(?:ACCEPTED|APPROVED)\b/i.test(guardText);
+  const explicitRejection = /^REJECTED\b/i.test(guardText);
+  const side = p.side || statement?.[1]?.toUpperCase() || (order?.side === "BUY" ? "BUY" : null);
+  const option = p.option;
+  const prices = [];
+  const addPrice = (label, value) => { if (price(value) != null) prices.push({ label, value }); };
+  if (option) {
+    addPrice("Option limit per share", option.limit);
+    addPrice("Total premium", option.premium);
+    addPrice("Option bid", option.bid);
+    addPrice("Option ask", option.ask);
+  } else {
+    addPrice("Proposed stock limit", p.limit_price);
+    addPrice("Initial stop", p.stop_price);
+    addPrice("Profit target", p.target_price);
+  }
+  addPrice("Opening-range high", p.or_high);
+  addPrice("Opening-range low", p.or_low);
+  if (price(p.or_low) == null) {
+    const low = guardText.match(/\bORL\s+\$?(\d[\d,]*(?:\.\d+)?)/i);
+    if (low) addPrice("Opening-range low (reported by Guard)", Number(low[1].replace(/,/g, "")));
+  }
+  const scoutQuote = guardText.match(/Scout['’]s quote\s+\$?([\d,.]+)/i);
+  if (scoutQuote) addPrice("Scout stock quote (reported by Guard)", Number(scoutQuote[1].replace(/,/g, "")));
+  const liveQuote = guardText.match(new RegExp(`(?:live ${escapedTicker} last|my live snapshot)\\s+\\$?([\\d,.]+)`, "i"));
+  if (liveQuote) addPrice("Guard live stock quote", Number(liveQuote[1].replace(/,/g, "")));
+  if (order) addPrice("Submitted stock limit", order.limit);
+  if (fill) addPrice("Stock fill price", fill.price);
+  const outcome = rejected || explicitRejection ? "Rejected" : approved || explicitApproval || order || fill ? "Accepted" : p.side === "HOLD" ? "No entry proposed" : "Decision not reported";
+  let reason = rejected ? `${rejected.rule}: ${rejected.reason}` : approved?.reason || ((explicitApproval || explicitRejection) ? guardText : "");
+  if (!reason) reason = p.side === "HOLD"
+    ? "Scout did not request a trade."
+    : order || fill ? "Execution was reported, but Guard's acceptance reasoning was not included."
+      : "The available message does not include Guard's decision; a proposal alone is not approval.";
+  return {
+    ticker: p.ticker,
+    side,
+    contract: option?.code || null,
+    contracts: option?.contracts ?? null,
+    prices,
+    proposed_limit: price(option ? option.limit : p.limit_price),
+    scout_reason: p.reason ? plainEnglish(p.reason) : "Scout's original reasoning was not included in the available message.",
+    guard: { outcome, reason: plainEnglish(reason) },
+    execution: fill ? `${fill.shares} shares filled.` : order ? "Order submitted; no fill confirmation in this message." : rejected || explicitRejection ? "Proposal rejected; this decision did not submit an entry order." : "No order or fill confirmation in this message.",
+    at_sgt: fmtSGT(toDate(run.at)),
+    at_et: fmtET(toDate(run.at)),
+    source: sourceLabel(run.sources),
+  };
+}
+
+function summarizeRun(run) {
+  const p = run.parse;
+  const proposals = new Map(p.proposals.map((proposal) => [proposal.ticker, proposal]));
+  const prose = run.text.split(/\r?\n/).filter((line) => !line.trim().startsWith("{")).join("\n");
+  for (const match of prose.matchAll(/\b([A-Z][A-Z.]{0,6})\s+(BUY|SHORT|CALL|PUT)(?: stock)? proposal:?\s+(?:REJECTED|ACCEPTED|APPROVED)\b/gi)) {
+    const ticker = match[1].toUpperCase();
+    if (!proposals.has(ticker)) proposals.set(ticker, { ticker, side: match[2].toUpperCase() });
+  }
+  for (const event of p.notify) {
+    if ((["REJECT", "APPROVE"].includes(event.type) || (event.type === "ORDER" && event.side === "BUY")) && !proposals.has(event.ticker)) {
+      proposals.set(event.ticker, { ticker: event.ticker });
+    }
+  }
+  const cards = [...proposals.values()].map((proposal) => summarizeProposal(proposal, run));
+  const entries = cards.filter((card) => card.side !== "HOLD");
+  const holds = cards.filter((card) => card.side === "HOLD");
+  const isQuiet = p.status?.type === "quiet" && p.status.buys === 0 && p.status.open_positions === 0 && p.status.guard === "not_called" && entries.length === 0;
+  let overview;
+  if (isQuiet) overview = "The Coordinator reported a quiet cycle: no entries, no open positions, and Guard was not called. HOLD can mean a failed rule, a closed entry window, or missing data — it does not necessarily mean a calm market. The reported status is not independent verification of all seven proposals.";
+  else if (run.kind === "report") overview = "End-of-day account report. Proposal decisions below are collected from the available messages for this ET trading day, not from the report's temporary log files.";
+  else if (run.kind === "flatten") overview = /already flat|nothing to (sell|flatten)/i.test(run.text)
+    ? "The account was already flat. There were no positions to close."
+    : "Guard ran the end-of-day close-out check. See the reported results below; a run alone does not confirm positions were closed.";
+  else overview = `${p.status?.buys ?? entries.length} entry proposal(s) reported. ${p.status?.guard === "error" ? "Guard encountered an error." : p.status?.guard === "called" ? "Guard was called to check proposals or manage positions." : "Guard's participation was not reported."} Proposals are not orders or fills.`;
+  const notes = [];
+  if (p.equity != null) notes.push(`Reported account equity: $${p.equity.toLocaleString("en-US")}.`);
+  if (p.dayPnl != null) notes.push(`Reported day profit/loss: $${p.dayPnl.toLocaleString("en-US")}.`);
+  if (p.ordersPlaced != null) notes.push(`Orders placed in this run: ${p.ordersPlaced}.`);
+  const ordersToday = run.text.match(/(?:Orders used(?: today)?|Orders today(?: \(R11\))?):\s*(\d+)\s*(?:of|\/)\s*20/i);
+  if (ordersToday) notes.push(`Broker order count reported for the day: ${ordersToday[1]}.`);
+  if (run.kind === "report" || run.kind === "flatten") {
+    const positions = run.text.match(/\bOpen positions\s*:?\s*(\d+)/i);
+    const openOrders = run.text.match(/\bOpen orders\s*:?\s*(\d+)/i);
+    if (positions) notes.push(`Open positions reported: ${positions[1]}.`);
+    if (openOrders) notes.push(`Open orders reported: ${openOrders[1]}.`);
+  }
+  if (p.status?.buys > entries.length) notes.push(`${p.status.buys - entries.length} proposal(s) have no stock-level details in this message.`);
+  for (const event of p.notify) {
+    if (["ERROR", "R9", "R10", "NO-STOP"].includes(event.type)) notes.push(plainEnglish(`${event.type}: ${event.what || ""} ${event.detail || ""}`));
+    if (event.type === "EXIT") notes.push(`${event.ticker}: ${event.shares} shares exited at $${event.price}; ${plainEnglish(event.reason)}. Reported profit/loss: $${event.pnl}.`);
+  }
+  return { overview, proposals: entries, holds, notes };
+}
+
 export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {}, now = new Date() }) {
   const liveSince = toDate(LIVE_SINCE_ISO);
   // A run cannot have finished in the future; if a timestamp claims it did, the
@@ -185,10 +306,8 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   // --- cycle timeline -----------------------------------------------------
   const today = etDateKey(now);
   const cycleSlots = expected.filter((s) => s.kind === "cycle" && etDateKey(s.at) === today);
-  const usedRuns = new Set();
   const timeline = cycleSlots.map((s) => {
     const run = runs.find((r) => r.kind === "cycle" && Math.abs(toDate(r.slot).getTime() - s.at.getTime()) < 60000);
-    if (run) usedRuns.add(run.dk);
     const late = now.getTime() > s.at.getTime() + MISSED_GRACE_MINUTES * 60000;
     let state;
     let detail = "";
@@ -198,14 +317,14 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
         state = "error";
         detail = run.errors.map((e) => e.what || e.type).join("; ");
       } else if ((p.status?.buys || 0) > 0 || run.orders.length) {
-        state = "buy";
-        detail = `buys=${p.status?.buys ?? "?"} orders=${run.orders.length}`;
-      } else if (p.status?.type === "quiet") {
+        state = "proposal";
+        detail = `entry proposals=${p.status?.buys ?? "?"}; submitted orders=${run.orders.length}`;
+      } else if (p.status?.type === "quiet" && p.status.buys === 0 && p.status.open_positions === 0 && p.status.guard === "not_called") {
         state = "quiet";
-        detail = "guard=not_called";
+        detail = "All HOLD, no open positions reported; Guard not called";
       } else {
-        state = "quiet";
-        detail = `buys=${p.status?.buys ?? "?"} open=${p.status?.open_positions ?? "?"}`;
+        state = "review";
+        detail = `entry proposals=${p.status?.buys ?? "?"}; open positions=${p.status?.open_positions ?? "?"}; Guard=${p.status?.guard ?? "unknown"}`;
       }
     } else if (late) {
       state = "missed";
@@ -225,9 +344,20 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     };
   });
 
-  // Runs from the live window that the timeline did not place (flatten/report,
-  // or a cycle outside today's slots) still belong somewhere.
-  const extraRuns = runs.filter((r) => !usedRuns.has(r.dk) && r.kind !== "preflight");
+  const summaries = new Map(runs.map((r) => [r.dk, summarizeRun(r)]));
+  const extraRuns = runs.filter((r) => r.kind !== "preflight");
+  for (const report of extraRuns.filter((r) => r.kind === "report")) {
+    const dayRuns = runs.filter((r) => r.kind === "cycle" && etDateKey(toDate(r.at)) === etDateKey(toDate(report.at)) && toDate(r.at) <= toDate(report.at));
+    const summary = summaries.get(report.dk);
+    if (dayRuns.length) {
+      summary.proposals = dayRuns.flatMap((r) => summaries.get(r.dk).proposals);
+      summary.holds = dayRuns.flatMap((r) => summaries.get(r.dk).holds);
+      const reported = dayRuns.reduce((n, r) => n + Math.max(r.parse.status?.buys ?? 0, summaries.get(r.dk).proposals.length), 0);
+      summary.notes.unshift(`${reported} entry proposal(s) reported across ${dayRuns.length} available cycle message(s); ${summary.proposals.filter((p) => p.guard.outcome === "Rejected").length} rejection(s) identified.`);
+      if (reported > summary.proposals.length) summary.notes.push("Some proposal details are missing from the available cycle messages.");
+    } else summary.notes.unshift("No cycle messages are available for this day; the proposal history is unknown, not zero.");
+    summary.notes.push("This is a summary of received messages, not a live broker position query or a guarantee of complete daily history.");
+  }
 
   // --- missed slots (any kind) -------------------------------------------
   const missed = expected
@@ -267,7 +397,9 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       at: r.at,
       kind: r.kind,
       slot_sgt: fmtSGT(toDate(r.slot)),
-      summary: r.parse?.status?.type === "run" ? `run=${r.parse.status.run}` : r.parse?.status?.cycle_id || "",
+      at_et: fmtET(toDate(r.at)),
+      at_sgt: fmtSGT(toDate(r.at)),
+      summary: summaries.get(r.dk),
       source: sourceLabel(r.sources),
       text: r.text,
     })),
@@ -281,7 +413,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     missed,
     counts: {
       runs: runs.length,
-      quiet: runs.filter((r) => r.parse?.status?.type === "quiet").length,
+      quiet: runs.filter((r) => r.parse?.status?.type === "quiet" && r.parse.status.buys === 0 && r.parse.status.open_positions === 0 && r.parse.status.guard === "not_called").length,
       buys: runs.reduce((n, r) => n + (r.parse?.status?.buys || 0), 0),
       orders: orders.length,
       fills: fills.length,

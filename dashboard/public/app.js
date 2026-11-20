@@ -119,9 +119,9 @@ function renderCounts(s) {
   box.append(
     kv([
       ["runs", num(c.runs)],
-      ["quiet", num(c.quiet)],
-      ["buys", num(c.buys)],
-      ["orders", num(c.orders)],
+      ["Quiet cycles", num(c.quiet)],
+      ["Entry proposals", num(c.buys)],
+      ["Submitted orders", num(c.orders)],
       ["fills", num(c.fills)],
       ["exits", num(c.exits)],
       ["last run", s.last_run_sgt || "—"],
@@ -277,10 +277,39 @@ function renderMissed(s) {
   );
 }
 
-function renderExtra(s) {
-  renderList("#extra", s.extra_runs, (r) =>
-    h("div", { class: "item" }, head(r.kind, r.slot_sgt, r.source), h("pre", { text: r.text })),
+function renderProposal(p) {
+  const side = { BUY: "Buy stock", SHORT: "Short stock", CALL: "Buy a call", PUT: "Buy a put", HOLD: "Hold — no entry" }[p.side] || "Direction not reported";
+  const outcomeClass = { Rejected: "bad", Accepted: "good" }[p.guard.outcome] || "muted";
+  return h("article", { class: "proposal-card" },
+    head(h("strong", { text: `${p.ticker} · ${side}` }), h("span", { class: outcomeClass, text: p.guard.outcome })),
+    h("p", { class: "note", text: `${p.at_et} · ${p.at_sgt} · ${p.source}` }),
+    p.contract && h("p", { text: `Contract: ${p.contract}${p.contracts != null ? ` · Quantity: ${p.contracts}` : ""}` }),
+    p.prices.length > 0 && kv(p.prices.map((v) => [v.label, money(v.value, Math.max(2, Math.min(4, String(v.value).split(".")[1]?.length || 0)))])),
+    p.side !== "HOLD" && p.proposed_limit == null && h("p", { class: "note", text: "Proposed entry limit: not included in the available message. Quote prices are not entry limits." }),
+    h("p", {}, h("strong", { text: "Scout’s reason: " }), p.scout_reason),
+    h("p", {}, h("strong", { text: "Guard’s decision: " }), p.guard.reason),
+    h("p", { class: "execution", text: p.execution }),
   );
+}
+
+function renderExtra(s) {
+  const expanded = new Set([...document.querySelectorAll("#extra details[open]")].map((node) => node.dataset.key));
+  renderList("#extra", s.extra_runs, (r) => {
+    const summary = r.summary;
+    const rawKey = `raw-${r.kind}-${r.at}`;
+    const holdsKey = `holds-${r.kind}-${r.at}`;
+    return h("div", { class: "item run-summary" },
+      head(h("strong", { text: { report: "Daily report", flatten: "Close-out check", cycle: "Scout & Guard cycle" }[r.kind] || r.kind }), r.at_et, r.at_sgt, r.source),
+      h("p", { class: "overview", text: summary.overview }),
+      summary.notes.length > 0 && h("ul", { class: "summary-notes" }, summary.notes.map((note) => h("li", { text: note }))),
+      summary.proposals.map(renderProposal),
+      summary.holds.length > 0 && h("details", { "data-key": holdsKey, open: expanded.has(holdsKey) },
+        h("summary", { text: `HOLD decisions (${summary.holds.length}) — stocks Scout did not propose trading` }),
+        summary.holds.map(renderProposal)),
+      h("details", { "data-key": rawKey, open: expanded.has(rawKey) },
+        h("summary", { text: "Original message · raw evidence" }), h("pre", { text: r.text })),
+    );
+  });
 }
 
 function renderTest(s) {

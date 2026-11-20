@@ -10,6 +10,7 @@ Exit codes: 0 = scan completed (whatever the verdicts), 2 = bad input.
 
 import argparse
 import json
+import math
 import sys
 from datetime import date, datetime, timedelta, timezone
 
@@ -50,9 +51,10 @@ class ScanError(Exception):
 
 
 def _from_epoch(number, where):
-    if number <= 0:
-        raise ScanError("%s: epoch value must be positive, got %r" % (where, number))
-    seconds = number / 1000.0 if number > 1e11 else number  # 13 digits = milliseconds
+    if not math.isfinite(number) or number <= 0:
+        raise ScanError("%s: epoch value must be positive and finite, got %r" % (where, number))
+    divisor = 1e9 if number >= 1e17 else 1e6 if number >= 1e14 else 1e3 if number >= 1e11 else 1
+    seconds = number / divisor
     try:
         return datetime.fromtimestamp(seconds, tz=timezone.utc)
     except (OverflowError, OSError, ValueError):
@@ -73,7 +75,7 @@ def parse_ts(value, where):
         return _from_epoch(float(text), where)
     except ValueError:
         pass
-    if text.endswith("Z"):
+    if text.endswith(("Z", "z")):
         text = text[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(text)
@@ -125,6 +127,8 @@ def require_mapping(value, where):
 def require_number(value, where):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScanError("%s: expected a number, got %r" % (where, value))
+    if not math.isfinite(value):
+        raise ScanError("%s: expected a finite number" % where)
     return float(value)
 
 
@@ -133,12 +137,15 @@ def require_quote(block, where):
     for field in ("last", "bid", "ask", "ts"):
         if field not in quote:
             raise ScanError("%s: missing %r" % (where, field))
-    return {
+    result = {
         "last": require_number(quote["last"], where + ".last"),
         "bid": require_number(quote["bid"], where + ".bid"),
         "ask": require_number(quote["ask"], where + ".ask"),
         "ts": parse_ts(quote["ts"], where + ".ts"),
     }
+    if min(result["last"], result["bid"], result["ask"]) <= 0 or result["bid"] > result["ask"]:
+        raise ScanError("%s: expected positive prices and bid <= ask" % where)
+    return result
 
 
 def require_bars(block, where, ticker, now_utc):
@@ -164,7 +171,7 @@ def require_bars(block, where, ticker, now_utc):
             "high": require_number(bar["high"], here + ".high"),
             "low": require_number(bar["low"], here + ".low"),
             "close": require_number(bar["close"], here + ".close"),
-            "closed": bar["closed"] if "closed" in bar else end <= now_utc,
+            "closed": end <= now_utc and bar.get("closed", True),
         })
     if len({bar["end"] for bar in bars}) != len(bars):
         raise ScanError("%s.bars_15m: duplicate bar end times for %s" % (where, ticker))
@@ -186,7 +193,10 @@ def opening_range(bars, ticker, now_utc):
             raise ScanError(
                 "%s: opening-range bar ending %02d:%02d ET has not closed" % (ticker, hour, minute))
         found.append(bar)
-    return max(bar["high"] for bar in found), min(bar["low"] for bar in found)
+    high, low = max(bar["high"] for bar in found), min(bar["low"] for bar in found)
+    if not 0 < low <= high:
+        raise ScanError("%s: opening range must satisfy 0 < low <= high" % ticker)
+    return high, low
 
 
 def post_opening_range(bars, now_utc):
@@ -250,7 +260,7 @@ def short_verdict(bars, now_utc, quote, or_high, or_low, width, qqq, entries_tod
         out["reason"] = "opening-range width %.3f%% outside %.1f%%-%.1f%%" % (
             width * 100, WIDTH_MIN * 100, WIDTH_MAX * 100)
         return out
-    if out["chase_below_pct"] > CHASE_MAX * 100:
+    if quote["last"] < or_low * (1 - CHASE_MAX):
         out["failed_condition"] = 4
         out["reason"] = "chase %.3f%% below ORL, limit %.1f%%" % (
             out["chase_below_pct"], CHASE_MAX * 100)
@@ -349,7 +359,7 @@ def scan_ticker(ticker, entry, now_utc, qqq, entries_today):
         result["reason"] = "opening-range width %.3f%% outside %.1f%%-%.1f%%" % (
             width * 100, WIDTH_MIN * 100, WIDTH_MAX * 100)
         return _seal(result)
-    if result["chase_pct"] > CHASE_MAX * 100:
+    if quote["last"] > or_high * (1 + CHASE_MAX):
         result["failed_condition"] = 4
         result["reason"] = "chase %.3f%% above ORH, limit %.1f%%" % (result["chase_pct"], CHASE_MAX * 100)
         return _seal(result)
@@ -429,6 +439,9 @@ def load_input(path):
     entries = data.get("entries_today", {})
     if not isinstance(entries, dict):
         raise ScanError("entries_today: expected an object mapping ticker to a count")
+    for ticker, count in entries.items():
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ScanError("entries_today.%s: expected a non-negative integer" % ticker)
     return now_utc, clock, tickers, entries
 
 
@@ -442,6 +455,11 @@ def run(data_path):
         "quote": require_quote(qqq_block.get("quote"), "tickers.%s.quote" % FILTER),
         "open_0930": require_number(qqq_block["open_0930"], "tickers.%s.open_0930" % FILTER),
     }
+    if qqq["open_0930"] <= 0:
+        raise ScanError("QQQ open_0930 must be positive")
+    qqq_age = (now_utc - qqq["quote"]["ts"]).total_seconds()
+    if is_open and not -5 <= qqq_age <= QUOTE_MAX_AGE_S:
+        raise ScanError("QQQ quote is stale or in the future")
     scan = {
         "now_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "now_et": to_et(now_utc).strftime("%Y-%m-%d %H:%M:%S"),

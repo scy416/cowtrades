@@ -388,5 +388,50 @@ class RealChain(unittest.TestCase):
         self.assertIn("stepped out", out["reason"])
 
 
+class TimestampIntegrity(unittest.TestCase):
+    def test_all_epoch_units_and_iso_offsets_match(self):
+        expected = select_option.parse_ts(NOW, "now")
+        seconds = int(expected.timestamp())
+        for unit in (1, 1000, 1000000, 1000000000):
+            for value in (seconds * unit, str(seconds * unit)):
+                with self.subTest(value=value):
+                    self.assertEqual(select_option.parse_ts(value, "now"), expected)
+        for value in ("2026-11-20T10:05:00-05:00", "2026-11-20T23:05:00+08:00", NOW.lower()):
+            self.assertEqual(select_option.parse_ts(value, "now"), expected)
+
+    def test_invalid_epochs_are_refused(self):
+        for value in (0, -1, True, None, float("nan"), float("inf"), "NaN", "Infinity"):
+            with self.subTest(value=value), self.assertRaises(select_option.OptError):
+                select_option.parse_ts(value, "now")
+
+    def test_missing_quote_timestamp_does_not_default_to_now(self):
+        rows = ladder()
+        for row in rows:
+            row.pop("ts")
+        proc, out = run(payload(rows))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["decision"], "STOCK")
+        self.assertTrue(all("timestamp missing" in row["note"] for row in out["contracts"]))
+
+    def test_future_quote_is_not_fresh(self):
+        rows = ladder()
+        for row in rows:
+            row["ts"] = "2026-11-20T15:05:01Z"
+        proc, out = run(payload(rows))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["decision"], "STOCK")
+        self.assertTrue(all("future" in row["note"] for row in out["contracts"]))
+
+    def test_freshness_boundary(self):
+        for stamp, decision in (("2026-11-20T15:03:00Z", "TRADE"),
+                                ("2026-11-20T15:02:59Z", "STOCK")):
+            rows = ladder()
+            for row in rows:
+                row["ts"] = stamp
+            proc, out = run(payload(rows))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(out["decision"], decision)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
