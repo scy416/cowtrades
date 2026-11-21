@@ -123,4 +123,5 @@ test("round trips are the two short covers, in exit order, with the day total", 
 test("the report's own count does not decide the ledger", () => {
   assert.equal(state.counts.orders, 6);
   assert.equal(state.counts.fills, 4);
+  assert.equal(state.counts.exits, 2);
 });

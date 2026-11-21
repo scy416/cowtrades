@@ -565,7 +565,9 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       buys: runs.reduce((n, r) => n + (r.parse?.status?.buys || 0), 0),
       orders: ledger.orders.length,
       fills: ledger.fills.length,
-      exits: exits.length,
+      // A closing fill is an exit whether it arrived as an EXIT line or as a
+      // restatement ("was covered … @353.137"), so count the ledger's.
+      exits: ledger.round_trips.length,
     },
     test: {
       count: testRuns.length,
