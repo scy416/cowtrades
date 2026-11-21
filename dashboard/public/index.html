@@ -33,6 +33,18 @@
 
 <main>
   <section id="tab-live" class="tab-body">
+    <article class="card">
+      <h2>Round trips <span class="hint">one row per closed position; entry and exit are fills, not order prices</span></h2>
+      <div class="table-wrap" id="roundtrips"></div>
+      <p class="note" id="roundtrips-note"></p>
+    </article>
+
+    <article class="card">
+      <h2>Open now <span class="hint">still open at the end of the window; stop and target are the ones held at the broker</span></h2>
+      <div class="table-wrap" id="opennow"></div>
+      <p class="note" id="opennow-note"></p>
+    </article>
+
     <div class="row three">
       <article class="card" id="card-preflight">
         <h2>Pre-flight</h2>
@@ -64,30 +76,20 @@
       <p class="note timeline-note">Quiet = all seven stocks HOLD, no open positions reported, and Guard not called. HOLD can mean a failed rule, missing data or a closed entry window — not necessarily a calm market. Review = Guard checked the cycle or managed positions without a reported entry proposal. Running = the platform session for that slot has started and has not published its message yet.</p>
     </article>
 
-    <div class="row two">
-      <article class="card">
-        <h2>Open positions <span class="hint">shares and entry from Guard's latest broker rebuild; stop from the run that set it; target from the resting order at the broker</span></h2>
-        <div class="table-wrap" id="positions"></div>
-      </article>
-      <article class="card">
-        <h2>Rejections by rule</h2>
-        <div class="rules" id="rejections"></div>
-      </article>
-    </div>
-
     <article class="card">
-      <h2>Orders <span class="hint">submitted is not filled</span></h2>
-      <div class="table-wrap" id="orders"></div>
+      <h2>Rejections by rule</h2>
+      <div class="rules" id="rejections"></div>
     </article>
 
     <article class="card">
-      <h2>Fills</h2>
-      <div class="table-wrap" id="fills"></div>
-    </article>
-
-    <article class="card">
-      <h2>Exits &amp; P&amp;L</h2>
-      <div class="table-wrap" id="exits"></div>
+      <details class="ledger">
+        <summary>Orders &amp; fills (detail)</summary>
+        <p class="note">One row per order id, with its lifecycle status. One row per fill: the same fill reported by QCA and Slack, or repeated in the daily report, is one row. Cancelled orders show what replaced them or what cancelled them.</p>
+        <h3>Orders</h3>
+        <div class="table-wrap" id="orders"></div>
+        <h3>Fills</h3>
+        <div class="table-wrap" id="fills"></div>
+      </details>
     </article>
 
     <div class="row two">

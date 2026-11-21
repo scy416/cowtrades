@@ -188,35 +188,87 @@ function renderTimeline(s) {
   }
 }
 
-function renderPositions(s) {
-  const box = $("#positions");
+// Prices keep the precision the broker reported: 347.94 and 353.137 are both
+// fills, and rounding the second to 353.14 hides which print was used.
+function priceText(v) {
+  if (v == null || Number.isNaN(v)) return "—";
+  return Number(v).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+function renderRoundTrips(s) {
+  const box = $("#roundtrips");
   clear(box);
-  const src = s.positions_source;
-  if (src) {
-    box.append(
-      h("p", {
-        class: "note",
-        text:
-          src.kind === "guard_broker_list"
-            ? `Source: Guard's broker rebuild at ${src.at_et} · ${src.at_sgt} (${src.sources}). A cancelled order cannot remove a position here.`
-            : "Source: reconstructed from ORDER/FILL/EXIT messages — no broker rebuild seen. Treat as provisional.",
-      }),
+  const note = $("#roundtrips-note");
+  const trips = s.round_trips || [];
+  if (!trips.length) {
+    box.append(h("div", { class: "empty", text: "no completed round trips in this window" }));
+    note.textContent = "";
+    return;
+  }
+  const tbody = h("tbody");
+  for (const t of trips) {
+    const closeWord = t.side === "short" ? "bought back" : "sold";
+    tbody.append(
+      h(
+        "tr",
+        {},
+        h("td", { text: `${t.ticker} ${t.side} ${num(t.qty)}` }),
+        h("td", { text: `${priceText(t.entry_price)} (order ${t.entry_order_id ?? "—"})` }),
+        h("td", { class: "wrap", text: `${closeWord} at ${priceText(t.exit_price)}, ${t.exit_reason} (${t.exit_order_id ?? "—"})` }),
+        h("td", { class: `num ${pnlClass(t.pnl)}`, text: `${t.pnl > 0 ? "+" : ""}${money(t.pnl)}` }),
+      ),
     );
+  }
+  tbody.append(
+    h(
+      "tr",
+      { class: "total" },
+      h("td", { text: "Day total", colspan: "3" }),
+      h("td", {
+        class: `num ${pnlClass(s.round_trip_total)}`,
+        text: `≈ ${s.round_trip_total > 0 ? "+" : ""}${money(s.round_trip_total)} before fees`,
+      }),
+    ),
+  );
+  box.append(
+    h(
+      "table",
+      {},
+      h("thead", {}, h("tr", {}, ["Trade", "Entry", "Exit", "Realised P&L"].map((label) => h("th", { class: label === "Realised P&L" ? "num" : "" }, label)))),
+      tbody,
+    ),
+  );
+  note.textContent = "Entry and exit prices are broker fills. Realised P&L is the price difference × quantity between them; fees are not reported in any message, so the total is before fees.";
+}
+
+function renderOpenNow(s) {
+  const box = $("#opennow");
+  clear(box);
+  const note = $("#opennow-note");
+  const rows = s.open_now || [];
+  if (!rows.length) {
+    box.append(h("div", { class: "empty", text: "nothing open in this window" }));
+    note.textContent = "";
+    return;
   }
   box.append(
     table(
       [
-        { label: "ticker", get: (r) => r.ticker },
-        { label: "shares", cls: "num", get: (r) => num(r.shares) },
-        { label: "entry", cls: "num", get: (r) => money(r.entry) },
-        { label: "stop", cls: "num", get: (r) => money(r.stop) },
-        { label: "target", cls: "num", get: (r) => money(r.target) },
-        { label: "ticket", get: (r) => r.ticket_id || "—" },
-        { label: "opened (SGT)", get: (r) => stamp(r.opened_at, "SGT") },
+        { label: "Trade", get: (r) => `${r.ticker} ${String(r.side || "").toLowerCase()} ${num(r.shares)}` },
+        { label: "Entry", get: (r) => `${priceText(r.entry)} (order ${r.entry_order_id ?? "—"})` },
+        { label: "Current stop", cls: "num", get: (r) => priceText(r.stop) },
+        { label: "Target", cls: "num", get: (r) => priceText(r.target) },
+        { label: "Ticket", get: (r) => r.ticket_id || "—" },
       ],
-      s.positions,
+      rows,
     ),
   );
+  const src = s.positions_source;
+  note.textContent = src
+    ? src.kind === "guard_broker_list"
+      ? `Positions from Guard's broker rebuild at ${src.at_et} · ${src.at_sgt} (${src.sources}). Stop is the latest reported level; target is the resting order at the broker.`
+      : "No broker rebuild seen; reconstructed from ORDER/FILL/EXIT messages. Treat as provisional."
+    : "";
 }
 
 function renderRejections(s) {
@@ -234,59 +286,65 @@ function renderRejections(s) {
   }
 }
 
+function statusClass(status) {
+  if (status === "FILLED") return "pos";
+  if (status === "CANCELLED") return "warn";
+  return "muted";
+}
+
 function renderOrders(s) {
-  clear($("#orders"));
-  $("#orders").append(
-    table(
-      [
-        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
-        { label: "ticket", get: (r) => r.ticket_id },
-        { label: "ticker", get: (r) => r.ticker },
-        { label: "side", get: (r) => r.side },
-        { label: "shares", cls: "num", get: (r) => num(r.shares) },
-        { label: "limit", cls: "num", get: (r) => money(r.limit) },
-        { label: "stop", cls: "num", get: (r) => money(r.stop) },
-        { label: "target", cls: "num", get: (r) => money(r.target) },
-        { label: "order id", get: (r) => r.order_id },
-        { label: "source", get: (r) => r.sources },
-      ],
-      s.orders,
-    ),
+  const box = $("#orders");
+  clear(box);
+  const rows = s.orders || [];
+  const el = table(
+    [
+      { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
+      { label: "order id", get: (r) => r.order_id || "—" },
+      { label: "ticket", get: (r) => r.ticket_id || "—" },
+      { label: "ticker", get: (r) => r.ticker },
+      { label: "side", get: (r) => r.side },
+      { label: "shares", cls: "num", get: (r) => num(r.shares) },
+      { label: "limit", cls: "num", get: (r) => priceText(r.limit) },
+      { label: "stop", cls: "num", get: (r) => priceText(r.stop) },
+      { label: "target", cls: "num", get: (r) => priceText(r.target) },
+      { label: "status", get: (r) => r.status },
+      { label: "note", cls: "wrap", get: (r) => r.note || "—" },
+      { label: "source", get: (r) => r.sources },
+    ],
+    rows,
   );
+  const body = el.querySelectorAll("tbody tr");
+  rows.forEach((r, i) => {
+    const cells = body[i]?.querySelectorAll("td") || [];
+    if (cells[9]) cells[9].className = statusClass(r.status);
+  });
+  box.append(el);
 }
 
 function renderFills(s) {
   clear($("#fills"));
-  $("#fills").append(
-    table(
-      [
-        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
-        { label: "ticket", get: (r) => r.ticket_id },
-        { label: "ticker", get: (r) => r.ticker },
-        { label: "shares", cls: "num", get: (r) => num(r.shares) },
-        { label: "price", cls: "num", get: (r) => money(r.price) },
-        { label: "source", get: (r) => r.sources },
-      ],
-      s.fills,
-    ),
+  const rows = s.fills || [];
+  const el = table(
+    [
+      { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
+      { label: "order id", get: (r) => r.order_id || "—" },
+      { label: "ticket", get: (r) => r.ticket_id || "—" },
+      { label: "ticker", get: (r) => r.ticker },
+      { label: "side", get: (r) => r.side },
+      { label: "shares", cls: "num", get: (r) => num(r.shares) },
+      { label: "price", cls: "num", get: (r) => priceText(r.price) },
+      { label: "reason", cls: "wrap", get: (r) => r.reason || "—" },
+      { label: "P&L", cls: "num", get: (r) => (r.pnl == null ? "—" : `${r.pnl > 0 ? "+" : ""}${money(r.pnl)}`) },
+      { label: "source", get: (r) => r.sources },
+    ],
+    rows,
   );
-}
-
-function renderExits(s) {
-  clear($("#exits"));
-  $("#exits").append(
-    table(
-      [
-        { label: "at (SGT)", get: (r) => stamp(r.at, "SGT") },
-        { label: "ticker", get: (r) => r.ticker },
-        { label: "shares", cls: "num", get: (r) => num(r.shares) },
-        { label: "price", cls: "num", get: (r) => money(r.price) },
-        { label: "reason", cls: "wrap", get: (r) => r.reason || "" },
-        { label: "P&L", cls: "num", get: (r) => (r.pnl == null ? "—" : `${r.pnl > 0 ? "+" : ""}${money(r.pnl)}`) },
-      ],
-      s.exits,
-    ),
-  );
+  const body = el.querySelectorAll("tbody tr");
+  rows.forEach((r, i) => {
+    const cells = body[i].querySelectorAll("td");
+    if (cells[8]) cells[8].className = `num ${pnlClass(r.pnl)}`;
+  });
+  $("#fills").append(el);
 }
 
 function renderList(boxSel, items, render) {
@@ -382,12 +440,12 @@ function render(s) {
   renderPreflight(s);
   renderPnl(s);
   renderCounts(s);
+  renderRoundTrips(s);
+  renderOpenNow(s);
   renderTimeline(s);
-  renderPositions(s);
   renderRejections(s);
   renderOrders(s);
   renderFills(s);
-  renderExits(s);
   renderErrors(s);
   renderMissed(s);
   renderExtra(s);

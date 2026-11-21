@@ -117,7 +117,7 @@ test("buy with fill and stop", () => {
     target: 236.96,
     order_id: "SO-9911",
   });
-  assert.deepEqual(fill, { type: "FILL", ticket_id: "T-20261119-AAPL-01", ticker: "AAPL", shares: 40, price: 231.08 });
+  assert.deepEqual(fill, { type: "FILL", ticket_id: "T-20261119-AAPL-01", ticker: "AAPL", shares: 40, price: 231.08, order_id: null });
   assert.deepEqual(stop, { type: "STOP", ticker: "AAPL", shares: 40, price: 228.2, order_id: "SO-9912" });
 });
 
@@ -130,6 +130,7 @@ test("exit with pnl", () => {
     price: 236.9,
     reason: "target reached",
     pnl: 232.8,
+    order_id: null,
   });
 });
 

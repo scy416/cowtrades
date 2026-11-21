@@ -176,6 +176,28 @@ td.wrap, th.wrap { white-space: normal; }
 
 .empty { color: var(--dim); font-size: 12.5px; font-family: var(--mono); padding: 4px 0; }
 
+/* ---------- round trips / detail ---------- */
+tr.total td { border-top: 1px solid var(--line); font-weight: 700; }
+tr.total:hover { background: transparent; }
+.card details.ledger > summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+  font-weight: 600;
+  padding: 2px 0;
+}
+.card details.ledger > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.card details.ledger h3 {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--dim);
+  font-weight: 500;
+}
+
 /* ---------- rejections / lists ---------- */
 .rules { display: flex; flex-wrap: wrap; gap: 6px; }
 .rule {

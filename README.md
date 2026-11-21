@@ -100,8 +100,9 @@ The header shows each source's state (`QCA ok/down`, `Slack ok/down`) and which 
 | Day P&L & equity | `R9 TRIGGERED day_pnl …`, or `day P&L $…` / `equity $…` in Guard's prose | states which line it used |
 | Runs & orders | `QUIET CYCLE` / `STATUS` lines | runs, quiet cycles, buys, orders, fills, exits |
 | Cycle timeline | the schedule table mirrored in `dashboard/lib/schedules.mjs` | one 15-minute slot per expected fire: **quiet**, **buy**, **error**, **pending**, or **missed** when no message arrived 10 minutes after a fire |
-| Open positions | `ORDER` → `FILL` → `STOP` lines, closed by `EXIT` | entry is the fill price, stop and target come from the order |
-| Orders / Fills / Exits | `ORDER`, `FILL`, `EXIT` lines | an order ID means submitted, not filled; exits carry the P&L from the line |
+| Round trips | broker fills, joined per position | one row per closed position: entry fill, closing fill and the reason; P&L is the price difference × quantity, before fees; the day total is the sum |
+| Open now | broker positions with no closing fill | the entry, the latest reported stop and the resting target; a position that is still open has no Exit |
+| Orders & fills (detail) | `ORDER`, `FILL`, `EXIT` lines, broker restatements | collapsed by default. One row per order ID with WORKING / FILLED / CANCELLED / REPLACED, and one row per fill; a daily report can confirm a fill but never creates one |
 | Rejections by rule | `REJECT <ref> <ticker> <rule> <reason>` | counts per R1–R13, plus the last five lines |
 | Errors | `ERROR`, `NO-STOP`, `R9`, `R10`, `guard=error`, failed pre-flight | |
 | Skipped runs | expected slots with no message | what "MISSED" means |

@@ -440,8 +440,13 @@ test("(d) Guard's latest broker rebuild is the truth, and a count-only line cann
   ]);
   assert.equal(s.positions_source.at, "2026-11-20T16:45:39.000Z");
   assert.equal(s.positions.every((p) => p.basis === "guard-broker-list"), true);
-  // TSLA is on the panel even though no FILL line ever mentioned it.
-  assert.equal(s.counts.fills, 0);
+  // TSLA is on the panel even though no FILL line ever mentioned it, and the
+  // broker rebuild's "fill 3412158" infers the entry fill once, at 16:00:34Z.
+  assert.equal(s.counts.fills, 1);
+  assert.deepEqual(
+    [s.fills[0].order_id, s.fills[0].ticker, s.fills[0].shares, s.fills[0].price, s.fills[0].at],
+    ["3412158", "TSLA", 68, 364.06, "2026-11-20T16:00:34.000Z"],
+  );
 });
 
 test("an authoritative empty broker list (flatten) clears the panel", () => {

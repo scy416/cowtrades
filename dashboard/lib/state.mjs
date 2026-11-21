@@ -9,6 +9,7 @@ import {
   toDate,
 } from "./clock.mjs";
 import { expectedSlots, LIVE_SINCE_ISO, MISSED_GRACE_MINUTES } from "./schedules.mjs";
+import { buildLedger } from "./ledger.mjs";
 
 // A run fires on a 15-minute boundary. QCA gives the session start; Slack only
 // gives the moment the message landed, so that one is rounded to the nearest
@@ -233,6 +234,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   const notFuture = (r) => toDate(r.at).getTime() <= now.getTime() + 120000;
   const live = liveRuns.filter(notFuture);
   const runs = mergeRuns(live);
+  const ledger = buildLedger(runs);
   const expected = expectedSlots();
 
   // A session that has started but not yet published has no run to parse, so a
@@ -268,8 +270,6 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
 
   // --- positions, orders, fills, exits ----------------------------------
   const book = new Map();
-  const orders = [];
-  const fills = [];
   const exits = [];
   const rejects = [];
   const errors = [];
@@ -280,7 +280,6 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
 
   for (const r of runs) {
     for (const o of r.orders) {
-      orders.push({ ...o, at: r.at, sources: sourceLabel(r.sources) });
       const held = book.get(o.ticker);
       if (!held) {
         const entry = isEntryOrder(o);
@@ -308,7 +307,6 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       }
     }
     for (const f of r.fills) {
-      fills.push({ ...f, at: r.at, sources: sourceLabel(r.sources) });
       const p = book.get(f.ticker) || { ticker: f.ticker, shares: 0, entry: null, stop: null, target: null };
       const total = p.shares + (f.shares || 0);
       p.entry = total > 0 ? ((p.entry || 0) * p.shares + (f.price || 0) * (f.shares || 0)) / total : f.price;
@@ -361,6 +359,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
   if (brokerList) {
     positions = brokerList.positions.map((bp) => {
       const ev = book.get(bp.ticker) || {};
+      const led = ledger.open.find((l) => l.ticker === bp.ticker);
       return {
         ticker: bp.ticker,
         side: bp.side || ev.side || null,
@@ -369,8 +368,8 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
         stop: ev.stop ?? null,
         target: ev.target ?? null,
         target_order_id: ev.target_order_id ?? null,
-        ticket_id: ev.ticket_id ?? null,
-        order_id: ev.order_id ?? null,
+        ticket_id: led?.ticket_id ?? ev.ticket_id ?? null,
+        order_id: led?.entry_order_id ?? ev.order_id ?? null,
         opened_at: ev.opened_at ?? null,
         pnl_open: null,
         basis: "guard-broker-list",
@@ -389,13 +388,32 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     positions_source = { kind: "event_log", at: null, at_sgt: null, at_et: null, sources: "none", count: positions.length };
   }
 
+  // A position still open at the end of the window, with the stop and target
+  // held at the broker beside the round-trip it belongs to.
+  const openNow = positions.map((p) => {
+    const led = ledger.open.find((l) => l.ticker === p.ticker);
+    return {
+      ticker: p.ticker,
+      side: p.side,
+      shares: p.shares,
+      entry: p.entry,
+      stop: p.stop,
+      target: p.target,
+      ticket_id: led?.ticket_id ?? p.ticket_id ?? null,
+      entry_order_id: led?.entry_order_id ?? p.order_id ?? null,
+      opened_at: p.opened_at ?? null,
+    };
+  });
+
   // --- pnl ---------------------------------------------------------------
   const realised = exits.reduce((s, e) => s + (e.pnl || 0), 0);
   const dayPnlLine = [...runs].reverse().find((r) => r.parse?.dayPnl != null)?.parse.dayPnl ?? null;
   const r9 = [...runs].reverse().flatMap((r) => r.parse?.notify || []).find((n) => n.type === "R9");
   const equityRun = [...runs].reverse().find((r) => r.parse?.equity != null);
   const pnl = {
-    realised: Number(realised.toFixed(2)),
+    // The round trips are the ledger's own arithmetic; the raw EXIT lines can
+    // be missing a P&L field (or repeat one) and are only a fallback.
+    realised: ledger.round_trips.length ? ledger.day_total : Number(realised.toFixed(2)),
     day_pnl: r9 ? r9.day_pnl : dayPnlLine,
     equity: equityRun ? equityRun.parse.equity : null,
     equity_at: equityRun ? equityRun.at : null,
@@ -531,8 +549,11 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     })),
     positions,
     positions_source,
-    orders,
-    fills,
+    open_now: openNow,
+    round_trips: ledger.round_trips,
+    round_trip_total: ledger.day_total,
+    orders: ledger.orders,
+    fills: ledger.fills,
     exits,
     pnl,
     rejections: { total: rejects.length, byRule, lines: rejects },
@@ -542,8 +563,8 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       runs: runs.length,
       quiet: runs.filter((r) => r.parse?.status?.type === "quiet" && r.parse.status.buys === 0 && r.parse.status.open_positions === 0 && r.parse.status.guard === "not_called").length,
       buys: runs.reduce((n, r) => n + (r.parse?.status?.buys || 0), 0),
-      orders: orders.length,
-      fills: fills.length,
+      orders: ledger.orders.length,
+      fills: ledger.fills.length,
       exits: exits.length,
     },
     test: {

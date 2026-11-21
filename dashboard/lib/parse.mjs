@@ -144,12 +144,14 @@ export function parseRun(text) {
       continue;
     }
     if ((m = line.match(RE.fill))) {
+      const fillId = line.match(RE.orderId);
       out.notify.push({
         type: "FILL",
         ticket_id: m[1],
         ticker: m[2].toUpperCase(),
         shares: num(m[3]),
         price: num(m[4]),
+        order_id: fillId ? fillId[1] : null,
       });
       continue;
     }
@@ -164,6 +166,7 @@ export function parseRun(text) {
       continue;
     }
     if ((m = line.match(RE.exit))) {
+      const exitId = line.match(RE.orderId);
       out.notify.push({
         type: "EXIT",
         ticker: m[1].toUpperCase(),
@@ -171,6 +174,7 @@ export function parseRun(text) {
         price: num(m[3]),
         reason: m[4].trim(),
         pnl: num(m[5]),
+        order_id: exitId ? exitId[1] : null,
       });
       continue;
     }
