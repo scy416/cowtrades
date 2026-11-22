@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-22 — overnight CALLs, pre-market bid exits, schedule authorisation refused
+
+- `hold_overnight()`: a long CALL with ≥5 calendar days to expiry follows the stock rule (in profit, software stop ≥ premium, trimmed to half of the original contracts); puts, shorts and short-dated calls close. `contract_expiry()` reads the expiry from the contract code.
+- The overnight trim cancels and confirms the symbol's active exits before the half-size bid limit, then re-protects; option closes outside regular hours price exactly at the bid (LIMIT only, one re-price per cycle).
+- Part 3 suite +4 cases (held/trimmed CALL, 3-day CALL closed, PUT closed, pre-market bid-priced exit); full suite once: python 354 and dashboard 73 pass.
+- Guard prompt and `SKILL.md` carry the CALL overnight rule; hard flattens name puts, shorts, short-dated calls and unprofitable longs.
+- The owner's four schedule changes (pre-market `0,30 4-8 * * 1,2,3,5`, after-hours `0,30 16-19 * * 1-5`, overnight `45 15 * * 1,2`, flatten `45 15 * * 3,5`) were refused by the auto-mode classifier; nothing scheduled, no partial state. Planned fires listed in `AGENTS.md` Version 28 — nothing on Nov 26 or any weekend.
+- No template, pin, order or broker change.
+
 ## 2026-11-22 — Part 3: session phases, extended hours, overnight holds, short mirror, carry
 
 - `lifecycle.mode()` now classifies every run: CLOSED (<04:00/≥20:00 ET, weekends, Nov 26), PREMARKET 04:00–09:30, ENTRY in the entry window, MANAGE between windows, OVERNIGHT 15:45–16:00 Mon–Thu except Nov 25, EXTENDED 16:00–20:00, FLATTEN from 15:45 ET Wed/Fri and 12:45 ET Nov 27. Entries only in ENTRY; CLOSED mutates nothing.

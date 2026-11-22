@@ -120,11 +120,11 @@ The broker port requires `snapshot`, `account`, `now`, `quote`, `tick_size`, `ma
 
 Outside regular hours every submission is LIMIT: an exit prices at `bid × 0.99` (long) or `ask × 1.01` (short), rounded to the tick, and one re-price per cycle is allowed; a second attempt and any non-limit order are refused as EXPECTED without retry. Regular-hours exits are unchanged (option: bid limit then market after two attempts; stock: market).
 
-At `OVERNIGHT` a LONG is kept only when it is in profit, its software stop is at or above the fill price, and the bid is above the fill price; it is trimmed to `max(1, original_qty // 2)` by a bid limit and then protected. Everything else is closed. A SHORT is never held overnight.
+At `OVERNIGHT` a LONG is kept only when it is in profit, its software stop is at or above the fill price, and the bid is above the fill price; it is trimmed to `max(1, original_qty // 2)` by a bid limit and then protected. A long CALL follows the same test and also needs at least 5 calendar days to expiry (parsed from `US.<TICKER><YYMMDD><C/P><strike>`); half is whole contracts, so a single contract is kept whole. Stock shorts, long puts and short-dated calls are closed. Everything else is closed. A SHORT is never held overnight.
 
 `FLATTEN` closes every position and cancels every order, including resting targets, and no phase-dependent override (daily loss, drawdown) may skip it. `risk.interest` charges overnight carry at 6%/yr on short notional and 4.8%/yr on long notional; `Runtime` emits `CARRY` events and subtracts accrued carry from the P&L the entry gate reads. A rich-IV or event flag on a CALL reduces the call to half size and logs `RICH_IV` rather than skipping the entry silently; spread execution remains selection-only.
 
-`tests/run_part3_tests.py` covers the phase table, the overnight trim, extended-hours limit-only exits, SHORT entry/exit, rich-IV logging and carry.
+`tests/run_part3_tests.py` covers the phase table, the overnight trim, overnight CALL holds and expiries, pre-market bid-limit exits, SHORT entry/exit, rich-IV logging and carry.
 
 ## Proposal audit
 

@@ -1,11 +1,21 @@
 import copy
 import json
+import re
+from datetime import date
 from decimal import Decimal
 
 from lifecycle import ACTIVE, TERMINAL, entry, identity, mode, position, read_tag, regular_session, stop_plan, text_tag
 from phase1 import audit, tick_price
 from risk import RiskError, account_gate, count, fresh_quote, interest, number, timestamp, unique_object
 from scan import MAG7, to_et
+
+
+def contract_expiry(symbol):
+    match = re.search(r"(\d{6})[CP]\d+$", symbol.rsplit(".", 1)[-1])
+    if not match:
+        raise RiskError("contract code carries no expiry")
+    code = match.group(1)
+    return date(2000 + int(code[:2]), int(code[2:4]), int(code[4:6]))
 
 
 class BrokerError(Exception):
@@ -165,7 +175,10 @@ class Runtime:
                         self.event("EXPECTED", symbol=symbol, reason="one extended-hours re-price per cycle already used")
                         return False
                     self.priced.add(symbol)
-                    price = tick_price(bid * 0.99, tick, False) if p["side"] == "LONG" else tick_price(ask * 1.01, tick, True)
+                    if option:
+                        price = tick_price(bid, tick, False) if p["side"] == "LONG" else tick_price(ask, tick, True)
+                    else:
+                        price = tick_price(bid * 0.99, tick, False) if p["side"] == "LONG" else tick_price(ask * 1.01, tick, True)
             fields = {"symbol": symbol, "side": "SELL" if p["side"] == "LONG" else "BUY",
                       "order_type": order_type, "quantity": p["quantity"], "price": price,
                       "text": text_tag({"x": symbol, "n": attempt + 1})}
@@ -302,6 +315,14 @@ class Runtime:
         if p["side"] != "LONG":
             self.event("OVERNIGHT", symbol=symbol, reason="short is never held overnight")
             return self.exit_position(symbol)
+        if p["instrument"] == "PUT":
+            self.event("OVERNIGHT", symbol=symbol, reason="put is never held overnight")
+            return self.exit_position(symbol)
+        if p["instrument"] == "CALL":
+            days = (contract_expiry(symbol) - timestamp(self.now()).date()).days
+            if days < 5:
+                self.event("OVERNIGHT", symbol=symbol, reason=f"call expires in {days} days, under the 5-day minimum")
+                return self.exit_position(symbol)
         original = next((o["quantity"] for o in snap["orders"] if o["order_id"] == p.get("entry_order_id")), None)
         if original is None:
             self.event("OVERNIGHT", symbol=symbol, reason="original entry quantity unavailable")
@@ -321,6 +342,9 @@ class Runtime:
             self.event("OVERNIGHT", symbol=symbol, reason="not in profit at breakeven or better")
             return self.exit_position(symbol)
         if trim:
+            active = [o["order_id"] for o in self.active(self.snapshot(), symbol)]
+            if active and not self.cancel_confirm(active):
+                return False
             tick = self.broker.tick_size(symbol)
             price = tick_price(bid, tick, False)
             oid = self.mutate("submit", symbol=symbol, side="SELL", order_type="LIMIT", quantity=trim,

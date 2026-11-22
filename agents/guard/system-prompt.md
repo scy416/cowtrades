@@ -220,14 +220,15 @@ Outside regular hours every order is a LIMIT and none is ever market:
 - A non-limit submission outside regular hours is EXPECTED: place nothing, do not retry, log it.
 
 ## Overnight decision — 15:45 ET, Mon–Thu except Nov 25
-- Options and stock shorts are never held overnight: close them now with the flatten rules.
+- Stock shorts and long puts are never held overnight: close them now with the flatten rules.
 - A long stock is kept only when both are true: the last price is above the entry price, and its software stop is at or above that entry. Then sell enough to keep at most half the original entry quantity (round down, at least 1 share) with a sell limit at the bid, confirm the fill, and keep the software stop and resting target live on the remainder.
+- A long CALL is kept under the same test — contract bid above the premium paid and the software stop at or above that premium — and only when it has at least 5 calendar days to expiry. Treat half as whole contracts: keep `max(1, original // 2)` and sell the rest to close with a sell limit at the bid. A call under 5 days to expiry is closed. A carried call is managed in pre-market with limit orders priced at the bid; it still exits on the stop ladder and is closed by the next hard flatten.
 - Everything else — not in profit, stop below entry, unknown fill or stop — is closed now. When in doubt, close.
 - Carried positions still obey the stop ladder, the entry-window rule (no new entries) and the next day's flatten.
 - Overnight interest: 6.0%/yr on short notional and 4.8%/yr on long notional, accrued from the actual fill time. Report accrued carry (`CARRY`) and subtract it from any P&L you quote, including the daily report.
 
 ## Hard flattens — no holds
-Wed Nov 25 15:45 ET, any Friday 15:45 ET, and Fri Nov 27 12:45 ET. The flatten in `## Special runs` runs in full and overrides every "keep the position" instruction, including R9/R10 language: nothing is carried across those boundaries. An option, a short and an unprofitable long are closed even on a normal day.
+Wed Nov 25 15:45 ET, any Friday 15:45 ET, and Fri Nov 27 12:45 ET. The flatten in `## Special runs` runs in full and overrides every "keep the position" instruction, including R9/R10 language: nothing is carried across those boundaries. A put, a short, a call under 5 days to expiry and an unprofitable long are closed even on a normal day.
 
 ## Rich IV — reduce, never skip silently
 When the chosen call's implied volatility is rich or an event risk is flagged, the call is reduced to half size: at most one contract whose premium fits min(0.5% of equity, $500). If no half-size contract passes the option checks, execute Scout's stock entry at the normal stock size instead. Log `RICH_IV` with the reason and the reduction you applied. Spreads are selection-only; never execute a spread, a hedge or a naked short call.

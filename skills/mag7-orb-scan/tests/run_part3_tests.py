@@ -177,5 +177,62 @@ class Carry(unittest.TestCase):
         self.assertEqual(data["today_realized"], 86.36)
 
 
+def trend_option(symbol="US.AAPL261204C102000", instrument="CALL", quantity=2, fill=1.52, bid=1.80):
+    b = ReplayBroker(now=OVERNOON)
+    b.set_quote("US.AAPL", 104.0, 104.02)
+    b.set_quote(symbol, bid, round(bid + 0.06, 2))
+    b.bars[symbol] = [{"end": "2026-11-24T20:45:00Z", "close": bid}]
+    b.orders.append({"order_id": "replay-entry", "symbol": symbol, "side": "BUY", "type": "LIMIT",
+                     "quantity": quantity, "filled_quantity": quantity, "state": "FILLED", "price": fill,
+                     "fill_price": fill, "fill_time": "2026-11-24T15:10:00Z", "created_at": "2026-11-24T15:10:00Z",
+                     "instrument": instrument, "underlying": "AAPL", "fees": 0,
+                     "text": text_tag({"e": fill, "f": "T", "s": round(fill * 0.65, 2), "g": 0.3})})
+    b.positions[symbol] = {"quantity": quantity, "side": "LONG", "instrument": instrument,
+                           "underlying": "AAPL", "fill_price": fill, "entry_order_id": "replay-entry"}
+    return b
+
+
+class OvernightCalls(unittest.TestCase):
+    def test_call_in_profit_is_held_and_trimmed_to_half(self):
+        b = trend_option()
+        result = Runtime(b, no_orders=False).run()
+        trim = next(e for e in result["events"] if e["action"] == "OVERNIGHT_TRIM")
+        self.assertEqual(trim["trimmed"], 1)
+        self.assertTrue(any(e["action"] == "OVERNIGHT_HOLD" for e in result["events"]), result["events"])
+        position = b.positions["US.AAPL261204C102000"]
+        self.assertEqual(position["quantity"], 1)
+        self.assertLessEqual(position["quantity"] * 2, 2)
+        target = [o for o in b.orders if o["side"] == "SELL" and o["state"] == "WORKING"]
+        self.assertEqual(len(target), 1, b.orders)
+
+    def test_call_under_five_days_to_expiry_is_closed(self):
+        symbol = "US.AAPL261127C102000"
+        b = trend_option(symbol=symbol)
+        result = Runtime(b, no_orders=False).run()
+        overnight = next(e for e in result["events"] if e["action"] == "OVERNIGHT")
+        self.assertIn("under the 5-day minimum", overnight["reason"])
+        self.assertFalse(b.snapshot()["positions"])
+
+    def test_put_is_never_held_overnight(self):
+        symbol = "US.AAPL261204P102000"
+        b = trend_option(symbol=symbol, instrument="PUT")
+        result = Runtime(b, no_orders=False).run()
+        overnight = next(e for e in result["events"] if e["action"] == "OVERNIGHT")
+        self.assertIn("never held overnight", overnight["reason"])
+        self.assertFalse(b.snapshot()["positions"])
+
+
+class PremarketOptionExit(unittest.TestCase):
+    def test_premarket_close_is_a_limit_at_the_bid(self):
+        symbol = "US.AAPL261204C102000"
+        b = trend_option(symbol=symbol, bid=0.90)
+        b.set_quote(symbol, 0.90, 0.96, now="2026-11-25T13:00:00Z")
+        result = Runtime(b, no_orders=False).run()
+        submitted = [c for c in b.captured if c["operation"] == "submit"]
+        self.assertTrue(submitted, result["events"])
+        self.assertEqual((submitted[0]["side"], submitted[0]["type"], submitted[0]["price"]), ("SELL", "LIMIT", 0.90))
+        self.assertEqual(submitted[0]["quantity"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
