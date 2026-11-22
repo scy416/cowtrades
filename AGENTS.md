@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-21 02:05 SGT / 2026-11-20 13:05 ET — Guard v12 LIVE (flatten short fix); Phase 1 NOT LIVE.** The 15:45 ET flatten cancels and confirms every open order before any exit, then covers each short with a BUY for exactly that short's quantity — never a SELL, never a second cover. The live book at this record is one short, AAPL 72 (TSLA 68 was covered earlier today at 353.137, +$742.76). Missing tickets no longer block entries/management; malformed Scout output routes to Guard management as ERROR. The new local broker-port runtime has 36 runtime, 34 lifecycle, 23 broker-data and 6 replay focused passes, a 22-file hashed ZIP, and an explicitly synthetic complete entry/TP/ratchet/cancel-confirm/exit lifecycle; zero broker mutations. Actual historical AAPL replay produces no bullish entry. No Memory Store: fixed first-fill half-spread is recovered from TP remarks; recovered risk breaches/prior sentiment tightening remain non-durable. Unbuilt gates: nonempty raw broker adapter/first-fill mapping, production MCP transport, account-wide serialization, management-through-flatten scheduling and first-live-fill Slack delivery. No post-22:30 acceptance run, upload, pin change or cutover. Production remains Scout v12 / Guard v12 / Coordinator v9 (hotfix + flatten short fix), Stage 2, kill=false, no_orders=false, eight schedules, old SHORT/PUT and −1.5%/−5% rules, Scout-first routing, old Scout pin `1795042420477373`, Guard no skill. The extended deadline was Nov 21 01:00 SGT / Nov 20 12:00 ET; no automatic cutover is promised. See Versions 22–24 and `docs/PRD.md`.
+Snapshot: **2026-11-22 08:50 SGT / 2026-11-21 19:50 ET — Phase 1 NOT LIVE (weekend Part 1 done; production unchanged at Scout v12 / Guard v12 / Coordinator v9).** The broker port is now driven by the real 2026-11-20 responses — six final orders and the 16:36 snapshot, committed as `skills/mag7-orb-scan/tests/fixtures/friday-20261120-orders.json` — with 17 adapter tests; the runtime takes its clock from the broker market clock, rebuilds realised P&L by FIFO when the broker reports null, and recovers the fill haircut and highest enforced stop from broker remarks. Four Friday defects are closed in code with tests. Python 345 + dashboard 72 pass; a no-orders replay of Friday's 16:30:40Z book produced zero broker mutations. Still unbuilt: production MCP transport and response mapping, Memory Store, account-wide serialisation, and first-fill haircut measurement while `no_orders` is on. Monday's paper-order tests and Parts 2–3 (native stops, spreads, extended hours) are outstanding; no cutover is promised. See Version 25 and `docs/PRD.md`.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -12,6 +12,41 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 - Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
 
 ---
+
+## Version 25 — 2026-11-22 08:50 SGT / 2026-11-21 19:50 ET: real Friday responses wired into the adapter, NOT LIVE
+
+Part 1 of a three-part weekend build. The runtime's broker port is now driven by the **real
+2026-11-20 response set**, not synthetic rows: TSLA entry 3412158, TSLA targets 3412292 (cancelled by
+Friday's bug) and 3412522 (filled 353.137), AAPL entry 3412521, AAPL target 3412527 (cancelled by the
+flatten), flatten cover 3413288 72 @ 344.09. All six are committed as
+`skills/mag7-orb-scan/tests/fixtures/friday-20261120-orders.json` with the 16:36 snapshot, cash, quotes,
+market clock and evidence; `run_broker_real_tests.py` (17 tests) asserts the mapping from that file.
+
+Adapter (`scripts/broker_data.py`): `order_row` / `position_row` map trd_side, order_type and
+order_status (0–12, contradictions raise `BrokerError`), accept string numerics, and fill-price comes
+from `dealt_avg_price` only. `snapshot()` coerces broker `realized_profit` / `unrealized_profit`
+strings, derives realised by FIFO from fills when the broker reports null (`realised_source`), and
+carries `market_clock`. `position_context()` rebuilds the fill time from the order's own update
+(`time_source: "broker_order_update"`), recovers the haircut from the resting TP remark, and recovers
+`highest_enforced_stop` from carried request remarks. `order_request` emits the captured MCP request
+shape only; there is still **no transport**.
+
+Four Friday defects closed in code, each with a test: Scout self-contradiction and `cycle_id="unknown"`
+(`risk.consistent()` rejects stock fields on a CALL line, the cycle denylist runs before the canonical
+comparison); the wrong TSLA target cancel (management cancels BUYs except on short symbols — 3412292
+survives); 4.9–7.8 min clock skew (runtime takes `now()` from the broker market clock, all window and
+expiry checks use it, and a CLOCK event flags |skew| > 120 s); unreadable haircut (rebuilt from the
+current spread and disclosed, instead of forcing an exit).
+
+Dry run on Friday's data — `tests/dry_run_friday.py`, receipt
+`tests/replay-friday-dry-run-20261120.json`: rebuilt at 16:30:40Z from the fixture, `no_orders` on,
+**0 broker mutations**, both Friday positions preserved, only risk-reducing SUPPRESSED cancels of
+3412522 and 3412527.
+
+Tests: python 345 (scan 66, option 39, broker_data 23, broker_real 17, risk 64, phase1 60, lifecycle 34,
+runtime 36, replay 6), dashboard 72. **No template, pin, schedule, control or order change; no
+cutover.** Unbuilt: production MCP transport and response mapping, Memory Store, account-wide
+serialisation, and first-fill haircut measurement while `no_orders` is on.
 
 ## Version 24 — 2026-11-21 02:10 SGT / 2026-11-20 13:10 ET: dashboard shows a cycle in flight and stops double-counting
 
@@ -1810,6 +1845,8 @@ actions before it goes live" asked for.
 No Scout or Guard change, no schedule change, no `control.json`, and **no orders** in this version.
 
 ## Changelog
+
+- 2026-11-22 08:50 SGT (2026-11-21 19:50 ET) — Version 25 logged. Part 1 of the weekend build, **Phase 1 still NOT LIVE, no template/schedule/pin/control change, no orders**. Real Friday responses (3412158, 3412292, 3412522 @ 353.137, 3412521, 3412527, cover 3413288 72 @ 344.09) are now a committed fixture (`tests/fixtures/friday-20261120-orders.json`) and `run_broker_real_tests.py` (17) maps them through the adapter: status 0–12, string numerics, dealt_avg_price as fill price, FIFO realised when the broker reports null, market clock, position_context fill time from the order update, haircut from the TP remark, highest enforced stop from carried remarks. Four Friday defects fixed with tests: CALL lines carrying stock prices / `cycle_id="unknown"` rejected in `risk.validate`, management cancels BUYs except on short symbols (3412292 survives), runtime `now()` uses the broker market clock with a CLOCK skew event, unreadable haircut rebuilt from the current spread. Dry run `tests/dry_run_friday.py` → `tests/replay-friday-dry-run-20261120.json`: 0 broker mutations, both positions kept, two SUPPRESSED cancels. Python 345 + dashboard 72 pass. Next: Part 2 (native stops primary, IV-conditional bull call debit spreads, each live only if its Monday test passes).
 
 - 2026-11-20 02:00 SGT (2026-11-19 13:00 ET / 18:00 UTC) — Version 14 logged. **Coordinator v9 live** (`updated_at 2026-11-20T01:56:46+08:00`, only `system` changed by the re-read): the gate counts every line whose `side` is anything other than `"HOLD"` — `"BUY"`, `"SHORT"`, a call or put action added later, an unknown token, a missing side all count — instead of matching `side == "BUY"`; status lines read `entries=` (was `buys=`) and the quiet-cycle boundary now defines quiet explicitly. That closes the Phase A defect where a SHORT-only cycle was reported quiet and never reached Guard, and it means Phase B's CALL and PUT actions need no second gate edit. Dashboard parser accepts both keys (`(?:buys|entries)=`), `status.buys` keeps its name for `state.mjs`, new test → **28 pass, 0 fail**. **Phase A summary posted to Slack** through the approved route: `send_forward_session_events` `user.message` into `sess_00vv2fmtmntogtvwobg3` (`evt_00vzmv5q2r8xsjf7wmmq`, 17:57:20Z) → Coordinator relayed it verbatim (`evt_00vzmvc3jd69t62yllqx`, 17:57:33Z) → idle; no script read `SLACK_BOT_TOKEN`. No Scout or Guard change, no schedule change, **no orders**.
 

@@ -167,11 +167,14 @@ class Management(unittest.TestCase):
         b.set_quote(symbol, 0.5, 0.54); b.cancel_fill_quantity = 1
         Runtime(b, False).run()
         self.assertEqual(b.orders[-1]["quantity"], b.orders[0]["quantity"] - 1)
-    def test_missing_protection_remark_exits_at_market(self):
+    def test_missing_protection_remark_rebuilt_from_current_spread(self):
+        from lifecycle import read_tag
         b, _ = entered(); b.orders[1]["text"] = None
-        Runtime(b, False).run()
-        self.assertEqual(b.captured[-1]["type"], "MARKET")
-        self.assertFalse(b.snapshot()["positions"])
+        b.quotes[b.orders[0]["symbol"]].update(bid=1.60, ask=1.70)
+        result = Runtime(b, False).run()
+        self.assertEqual(read_tag(b.orders[-1]["text"])["h"], 0.05)
+        self.assertAlmostEqual(next(e for e in result["events"] if e["action"] == "MANAGED")["high_water_proxy"], 1.48)
+        self.assertTrue(b.snapshot()["positions"])
     def test_management_survives_malformed_scout(self):
         b, _ = entered(); symbol = b.orders[0]["symbol"]; b.set_quote(symbol, 0.5, 0.54)
         bad = bundle(); bad["text"] = "not JSON"

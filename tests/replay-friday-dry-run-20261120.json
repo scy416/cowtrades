@@ -1,0 +1,61 @@
+{
+ "mode": "FRIDAY_REPLAY_NO_ORDERS",
+ "market_clock": "2026-11-20T16:30:40Z",
+ "orders_seen": [
+  [
+   "3412158",
+   "FILLED",
+   68
+  ],
+  [
+   "3412292",
+   "CANCELLED",
+   0
+  ],
+  [
+   "3412521",
+   "FILLED",
+   72
+  ],
+  [
+   "3412522",
+   "WORKING",
+   0
+  ],
+  [
+   "3412527",
+   "WORKING",
+   0
+  ]
+ ],
+ "positions_seen": [
+  "US.AAPL",
+  "US.TSLA"
+ ],
+ "broker_mutations": 0,
+ "events": [
+  {
+   "action": "SUPPRESSED",
+   "operation": "cancel",
+   "fields": {
+    "order_id": "3412522"
+   }
+  },
+  {
+   "action": "SUPPRESSED",
+   "operation": "cancel",
+   "fields": {
+    "order_id": "3412527"
+   }
+  },
+  {
+   "action": "ERROR",
+   "reason": "management not reconciled; entries disabled"
+  }
+ ],
+ "quiet": false,
+ "positions_after": [
+  "US.AAPL",
+  "US.TSLA"
+ ]
+}

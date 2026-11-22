@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from lifecycle import ACCOUNT, identity
 from phase1 import candles
 from risk import RiskError, count, number, timestamp, unique_object
-from scan import MAG7
+from scan import MAG7, to_et
 from runtime import BrokerError
 
 
@@ -135,21 +135,203 @@ def order_request(operation, fields, verified_account):
     return {"tool": "sim_trade_input_order", "arguments": args}
 
 
-def empty_snapshot(account_result, cash_result, position_result, pages, now):
+ORDER_STATE = {1: "WORKING", 2: "WORKING", 3: "WORKING", 4: "PARTIAL", 5: "FILLED",
+               6: "PENDING_CANCEL", 7: "PENDING_CANCEL", 8: "CANCELLED", 9: "CANCELLED",
+               10: "REJECTED", 11: "EXPIRED", 12: "CANCELLED"}
+ORDER_STATE_TEXT = {"WAITING_SUBMIT": "WORKING", "SUBMITTING": "WORKING", "SUBMITTED": "WORKING",
+                    "WORKING": "WORKING", "OPEN": "WORKING", "FILLED_PART": "PARTIAL",
+                    "PARTIAL": "PARTIAL", "PARTIALLY_FILLED": "PARTIAL", "FILLED_ALL": "FILLED",
+                    "FILLED": "FILLED", "CANCELLING_PART": "PENDING_CANCEL",
+                    "CANCELLING_ALL": "PENDING_CANCEL", "CANCELLED_PART": "CANCELLED",
+                    "CANCELLED_ALL": "CANCELLED", "CANCELLED": "CANCELLED", "CANCELED": "CANCELLED",
+                    "FAILED": "REJECTED", "REJECTED": "REJECTED", "DISABLED": "EXPIRED",
+                    "EXPIRED": "EXPIRED", "DELETED": "CANCELLED"}
+OPTION = re.compile(r"US\.([A-Z]{1,5})(\d{6})([CP])(\d{2,8})")
+
+
+def multiplier(symbol):
+    return 100 if OPTION.fullmatch(symbol) else 1
+
+
+def split_symbol(symbol):
+    if not isinstance(symbol, str):
+        raise BrokerError("order or position symbol is not text", "REQUEST")
+    match = OPTION.fullmatch(symbol)
+    if match:
+        return {"underlying": match[1], "instrument": "CALL" if match[3] == "C" else "PUT"}
+    match = re.fullmatch(r"US\.([A-Z]{1,5})", symbol)
+    if match and match[1] in MAG7:
+        return {"underlying": match[1], "instrument": "STOCK"}
+    raise BrokerError("unsupported broker symbol " + symbol, "REQUEST")
+
+
+def pick(row, *names):
+    found = [(name, row[name]) for name in names if row.get(name) is not None]
+    if not found:
+        return None
+    if len({json.dumps(value) for _, value in found}) > 1:
+        raise BrokerError("conflicting " + names[0] + " values", "REQUEST")
+    return found[0][1]
+
+
+def integer(value, field):
+    try:
+        return int(Decimal(str(value)))
+    except (InvalidOperation, TypeError, ValueError) as error:
+        raise BrokerError(field + " is not a broker integer", "REQUEST") from error
+
+
+def state_of(value):
+    if type(value) is int and value in ORDER_STATE:
+        return ORDER_STATE[value]
+    if isinstance(value, str) and value.strip().upper() in ORDER_STATE_TEXT:
+        return ORDER_STATE_TEXT[value.strip().upper()]
+    raise BrokerError("unmapped broker order status %r" % (value,), "REQUEST")
+
+
+def order_row(row):
+    if not isinstance(row, dict):
+        raise BrokerError("order row is not an object", "REQUEST")
+    oid = pick(row, "order_id", "orderId")
+    if not isinstance(oid, str) or not oid:
+        raise BrokerError("order identity unavailable", "REQUEST")
+    symbol = pick(row, "code", "symbol")
+    side = {1: "BUY", 2: "SELL"}.get(pick(row, "trd_side", "side"))
+    kind = {1: "LIMIT", 3: "MARKET"}.get(pick(row, "order_type", "type"))
+    if side is None or kind is None:
+        raise BrokerError("order %s side or type unmapped" % oid, "REQUEST")
+    quantity = integer(pick(row, "qty", "quantity"), "order quantity")
+    filled = integer(pick(row, "dealt_qty", "filled_qty", "filled_quantity") or 0, "filled quantity")
+    state = state_of(pick(row, "order_status", "status"))
+    if quantity < 1 or not 0 <= filled <= quantity:
+        raise BrokerError("order %s quantity contradicts fill" % oid, "REQUEST")
+    if state == "FILLED" and filled != quantity:
+        raise BrokerError("order %s marked filled with partial quantity" % oid, "REQUEST")
+    if state == "PARTIAL" and not 0 < filled < quantity:
+        raise BrokerError("order %s marked partial without a partial fill" % oid, "REQUEST")
+    if state == "CANCELLED" and filled == quantity:
+        raise BrokerError("order %s marked cancelled but fully filled" % oid, "REQUEST")
+    price = pick(row, "price")
+    price = None if price in (None, 0, "0", "0.0") else numeric(price, "order price", 0.000001)
+    if kind == "LIMIT" and price is None:
+        raise BrokerError("order %s limit price unavailable" % oid, "REQUEST")
+    average = pick(row, "dealt_avg_price", "avg_fill_price", "average_fill_price")
+    fill_price = numeric(average, "fill price", 0.000001) if filled else None
+    if filled and fill_price is None:
+        raise BrokerError("order %s fill price unavailable" % oid, "REQUEST")
+    stamp = pick(row, "update_time", "updated_time", "fill_time") if filled else None
+    fill_time = timestamp(stamp).isoformat() if stamp is not None else None
+    created = pick(row, "create_time", "created_at")
+    text = pick(row, "text", "remark", "note")
+    if text is not None and not isinstance(text, str):
+        raise BrokerError("order %s text is not text" % oid, "REQUEST")
+    return {"order_id": oid, "symbol": symbol, "side": side, "type": kind, "quantity": quantity,
+            "filled_quantity": filled, "state": state, "price": price, "text": text,
+            "fill_price": fill_price, "fill_time": fill_time,
+            "created_at": timestamp(created).isoformat() if created is not None else None,
+            **split_symbol(symbol)}
+
+
+def position_row(row, orders, marks):
+    if not isinstance(row, dict):
+        raise BrokerError("position row is not an object", "REQUEST")
+    symbol = pick(row, "code", "symbol")
+    quantity = integer(pick(row, "qty", "quantity"), "position quantity")
+    side = pick(row, "position_side", "side")
+    if side is None:
+        side = "SHORT" if quantity < 0 else "LONG"
+    if side not in ("LONG", "SHORT"):
+        raise BrokerError("position side unmapped for " + str(symbol), "REQUEST")
+    quantity = abs(quantity)
+    if quantity == 0:
+        raise BrokerError("zero-quantity position row must be omitted", "REQUEST")
+    cost = pick(row, "cost_price", "avg_cost", "average_cost")
+    fill_price = numeric(cost, "position cost", 0.000001)
+    mark = marks.get(symbol)
+    if not isinstance(mark, dict) or mark.get("last") is None:
+        raise BrokerError("position mark unavailable for " + symbol, "REQUEST")
+    last = numeric(mark["last"], "position mark", 0.000001)
+    unit = multiplier(symbol)
+    wanted = "BUY" if side == "LONG" else "SELL"
+    entries = [o for o in orders if o["symbol"] == symbol and o["side"] == wanted and o["filled_quantity"] > 0]
+    if not entries:
+        raise BrokerError("entry order for live position unavailable: " + symbol, "REQUEST")
+    entry = max(entries, key=lambda o: (o["fill_time"] or "", o["order_id"]))
+    return {"symbol": symbol, "side": side, "quantity": quantity, "fill_price": fill_price,
+            **split_symbol(symbol), "market_value": quantity * last * unit,
+            "cost_basis": quantity * fill_price * unit, "entry_order_id": entry["order_id"]}
+
+
+def realised_from_fills(rows, positions, day):
+    today = [r for r in rows if r["filled_quantity"] > 0 and r["fill_time"]
+             and to_et(timestamp(r["fill_time"])).date() == day]
+    total = 0.0
+    book = {}
+    for row in sorted(today, key=lambda r: r["fill_time"]):
+        lots = book.setdefault(row["symbol"], [])
+        direction = 1 if row["side"] == "BUY" else -1
+        remaining = row["filled_quantity"]
+        while remaining and lots and lots[0][0] != direction:
+            lot = lots[0]
+            take = min(remaining, lot[1])
+            total += take * (row["fill_price"] - lot[2]) * lot[0] * multiplier(row["symbol"])
+            lot[1] -= take
+            remaining -= take
+            if not lot[1]:
+                lots.pop(0)
+        if remaining:
+            lots.append([direction, remaining, row["fill_price"]])
+    opened = {r["order_id"] for r in today}
+    for symbol, lots in book.items():
+        if not lots:
+            continue
+        live = next((p for p in positions if p["symbol"] == symbol), None)
+        if live is None or live["entry_order_id"] not in opened:
+            return None
+    return round(total, 2)
+
+
+def snapshot(account_result, cash_result, position_result, pages, now, marks=None, market_clock=None):
     verified = account(account_result)
     cash = payload(cash_result)["data"]
-    positions = payload(position_result)["data"].get("positions")
-    if not isinstance(positions, list):
+    raw_positions = payload(position_result)["data"].get("positions")
+    if not isinstance(raw_positions, list):
         raise BrokerError("position list unavailable", "REQUEST")
-    orders = order_pages(pages)
-    if positions or orders:
-        raise BrokerError("nonempty broker status/fill schema requires a verified adapter", "REQUEST")
-    realized = cash.get("realized_profit")
+    rows = [order_row(row) for row in order_pages(pages)]
+    positions = [position_row(row, rows, marks or {}) for row in raw_positions]
     unrealized = cash.get("unrealized_profit")
+    realized = cash.get("realized_profit")
+    if unrealized is None:
+        unrealized = round(sum(p["cost_basis"] - p["market_value"] if p["side"] == "SHORT"
+                               else p["market_value"] - p["cost_basis"] for p in positions), 2)
+    else:
+        unrealized = numeric(unrealized, "unrealized_profit")
+    if realized is not None:
+        realized = numeric(realized, "realized_profit")
+    source = "broker"
+    if realized is None:
+        realized = realised_from_fills(rows, positions, to_et(timestamp(now)).date())
+        source = "fills fifo" if realized is not None else "unavailable"
     return {"account": verified, "now_utc": timestamp(now).isoformat(),
-            "orders_complete": True, "positions_complete": True, "orders": [], "positions": [],
+            "market_clock": timestamp(market_clock or now).isoformat(), "realised_source": source,
+            "orders_complete": True, "positions_complete": True, "orders": rows, "positions": positions,
             "net_assets": numeric(cash.get("total_asset"), "total_asset", 0),
             "cash_available": max(0, numeric(cash.get("balance"), "balance", 0) - numeric(cash.get("hold"), "hold", 0)),
-            "today_realized": 0 if realized is None else numeric(realized, "realized_profit"),
-            "unrealized": 0 if unrealized is None else numeric(unrealized, "unrealized_profit"),
-            "kill": False}
+            "today_realized": None if realized is None else realized,
+            "unrealized": unrealized, "kill": False}
+
+
+def position_context(snap, position, bars=None):
+    from lifecycle import read_tag
+    entry = next((o for o in snap["orders"] if o["order_id"] == position["entry_order_id"]), None)
+    if entry is None:
+        raise BrokerError("entry order for live position missing from history", "REQUEST")
+    fill = {"order_id": entry["order_id"], "time": entry.get("fill_time"),
+            "time_source": "broker_order_update", "price": entry.get("fill_price")}
+    history = isinstance(bars, list)
+    tags = [read_tag(o.get("text")) for o in snap["orders"]
+            if o["symbol"] == position["symbol"] and o.get("text")]
+    stops = [number(t["s"], "highest_enforced_stop", 0) for t in tags if t and t.get("s") is not None]
+    return {"fill": fill, "management": {"history_complete": history, "bars_since_fill": bars or [],
+            "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False,
+            "highest_enforced_stop": max(stops) if stops else None}}

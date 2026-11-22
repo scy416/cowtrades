@@ -143,11 +143,14 @@ class ProtectionPath(unittest.TestCase):
         result = position(j)
         self.assertEqual(result["action"], "PROTECTED")
         self.assertEqual(result["protection"]["fill_half_spread"], 0.1)
-    def test_unreadable_haircut_exits_not_recreated(self):
+    def test_unreadable_haircut_rebuilt_from_current_spread(self):
         j, target = protected(); target["text"] = None
         self.assertEqual(position(j)["action"], "CANCEL")
         target["state"] = "CANCELLED"
-        self.assertEqual(position(j)["action"], "SELL_MARKET")
+        result = position(j)
+        self.assertEqual(result["action"], "SELL_LIMIT")
+        self.assertEqual(result["protection"]["haircut_source"], "current spread approximation")
+        self.assertEqual(read_tag(result["fields"]["text"])["h"], 0.1)
     def test_memory_store_is_not_an_input(self):
         j, target = protected(); j["state"] = {"untrusted": "ignored"}
         self.assertEqual(position(j)["action"], "PROTECTED")

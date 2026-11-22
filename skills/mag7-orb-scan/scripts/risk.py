@@ -281,6 +281,37 @@ def unique_object(pairs):
     return result
 
 
+def consistent(row):
+    side = row["side"]
+    prices = ("limit_price", "stop_price", "target_price")
+    if side == "HOLD":
+        if any(row.get(key) is not None for key in prices):
+            raise RiskError("HOLD line carries trade prices")
+        return
+    if side == "CALL":
+        if any(row.get(key) is not None for key in prices):
+            raise RiskError("CALL line carries stock prices")
+        option = row.get("option") or {}
+        if option.get("type") != "CALL":
+            raise RiskError("CALL line without a call contract")
+        number(option.get("limit"), "option limit", 0.000001)
+        return
+    entry = number(row.get("limit_price"), "limit_price", 0.000001)
+    stop = number(row.get("stop_price"), "stop_price", 0.000001)
+    target = number(row.get("target_price"), "target_price", 0.000001)
+    if not stop < entry < target:
+        raise RiskError("entry, stop and target are not ordered")
+    assertions = row.get("assertions")
+    if not isinstance(assertions, dict):
+        raise RiskError("entry without scanner assertions")
+    setup = row.get("setup_family")
+    if setup not in ("TREND", "SCALP") or assertions.get("trend" if setup == "TREND" else "scalp") is not True:
+        raise RiskError("entry setup does not match its assertions")
+    multiple = 2 if setup == "TREND" else 0.75
+    if abs((target - entry) / (entry - stop) - multiple) > 0.05:
+        raise RiskError("target is not the configured multiple of risk")
+
+
 def validate(job):
     try:
         text = job["text"]
@@ -304,13 +335,17 @@ def validate(job):
                 raise RiskError("scanner data error: " + str(row.get("reason", "unavailable")))
             if row.get("agent") != "Scout" or row.get("side") not in ("BUY", "CALL", "HOLD"):
                 raise RiskError("unknown action or author")
-            if json.dumps(row, sort_keys=True, allow_nan=False) != json.dumps(canonical[row["ticker"]], sort_keys=True, allow_nan=False):
-                raise RiskError("proposal contradicts canonical scanner/selector output")
-            age = (timestamp(job["now_utc"]) - timestamp(row["cycle_id"])).total_seconds()
-            if not 0 <= age <= 120:
-                raise RiskError("proposal stale or in future")
+            cycle = row.get("cycle_id")
+            if not isinstance(cycle, str) or cycle.strip().lower() in ("", "unknown", "none", "null"):
+                raise RiskError("proposal cycle_id is missing or unknown")
             if row["side"] != "HOLD" and row.get("setup_family") not in ("TREND", "SCALP"):
                 raise RiskError("entry missing setup")
+            consistent(row)
+            if json.dumps(row, sort_keys=True, allow_nan=False) != json.dumps(canonical[row["ticker"]], sort_keys=True, allow_nan=False):
+                raise RiskError("proposal contradicts canonical scanner/selector output")
+            age = (timestamp(job["now_utc"]) - timestamp(cycle)).total_seconds()
+            if not 0 <= age <= 120:
+                raise RiskError("proposal stale or in future")
         if len({r["cycle_id"] for r in rows}) != 1:
             raise RiskError("mixed proposal cycles")
         flat = job.get("position_count") == 0 and type(job.get("position_count")) is int

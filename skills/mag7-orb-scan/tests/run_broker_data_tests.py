@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from broker_data import account, empty_snapshot, history_bars, numeric, order_pages, order_request, payload, quotes
+from broker_data import account, history_bars, numeric, order_pages, order_request, payload, quotes, snapshot
 from risk import RiskError, fresh_quote
 from runtime import BrokerError, Runtime
 
@@ -19,9 +19,9 @@ def call(name):
 
 def empty():
     history = call("sim_trade_history_order_list")
-    return empty_snapshot(call("sim_trade_account_list")["result"], call("sim_trade_cash_info")["result"],
-                          call("sim_trade_position_list")["result"],
-                          [{"result": history["result"]}], history["observed_at"])
+    return snapshot(call("sim_trade_account_list")["result"], call("sim_trade_cash_info")["result"],
+                    call("sim_trade_position_list")["result"],
+                    [{"result": history["result"]}], history["observed_at"])
 
 
 class Data(unittest.TestCase):
@@ -50,10 +50,12 @@ class Data(unittest.TestCase):
         with self.assertRaises(BrokerError): order_pages([{"result": first}, {"request_next_key": "123", "result": second}])
     def test_nonempty_unknown_schema_not_assumed_filled(self):
         result = copy.deepcopy(call("sim_trade_history_order_list")["result"])
-        result["data"]["orders"] = [{"status": 99}]
-        with self.assertRaisesRegex(BrokerError, "verified adapter"):
-            empty_snapshot(call("sim_trade_account_list")["result"], call("sim_trade_cash_info")["result"],
-                           call("sim_trade_position_list")["result"], [{"result": result}], RECORD["calls"][-1]["observed_at"])
+        result["data"]["orders"] = [{"order_id": "x", "code": "US.AAPL", "trd_side": 1, "order_type": 1,
+                                     "qty": "1", "dealt_qty": "0", "order_status": 99, "price": "100"}]
+        with self.assertRaisesRegex(BrokerError, "unmapped broker order status"):
+            snapshot(call("sim_trade_account_list")["result"], call("sim_trade_cash_info")["result"],
+                     call("sim_trade_position_list")["result"], [{"result": result}],
+                     call("sim_trade_history_order_list")["observed_at"])
     def test_real_quote_fields_and_timestamps_preserved(self):
         response = call("quote_market_snapshot")
         q = quotes(response["result"])
@@ -88,6 +90,7 @@ class Data(unittest.TestCase):
     def test_recorded_flat_runtime_no_mutations(self):
         snap = empty()
         class FlatBroker:
+            def now(self): return snap["now_utc"]
             def snapshot(self): return copy.deepcopy(snap)
         result = Runtime(FlatBroker(), True).run()
         self.assertFalse(any(e["action"] in ("ORDER", "FILL", "ERROR") for e in result["events"]))

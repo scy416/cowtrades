@@ -26,6 +26,11 @@ class Runtime:
         self.uncertain = False
         self.floor_latch = False
         self.daily_latch = False
+        self.clock = None
+        self.skew_seconds = None
+
+    def now(self):
+        return self.clock or self.broker.now()
 
     def event(self, action, **fields):
         self.events.append({"action": action, **fields})
@@ -44,6 +49,15 @@ class Runtime:
             symbols.add(p["symbol"])
             count(p["quantity"], "position quantity")
         timestamp(snap["now_utc"])
+        if self.clock is None:
+            clock = snap.get("market_clock") or snap["now_utc"]
+            system = self.broker.now()
+            skew = round((timestamp(clock) - timestamp(system)).total_seconds())
+            self.clock = clock
+            self.skew_seconds = skew
+            self.event("CLOCK", market_clock=timestamp(clock).isoformat(), system_clock=timestamp(system).isoformat(),
+                       skew_seconds=skew, skew_flag=abs(skew) > 120,
+                       source="broker market clock" if snap.get("market_clock") else "snapshot time")
         if number(snap["net_assets"], "net_assets", 0) < 75000:
             self.floor_latch = True
         return snap
@@ -60,7 +74,7 @@ class Runtime:
         if self.uncertain:
             raise BrokerError("uncertain mutation; reconcile manually before further orders", uncertain=True)
         identity({"account": self.broker.account()})
-        if operation == "submit" and not regular_session(self.broker.now()):
+        if operation == "submit" and not regular_session(self.now()):
             self.event("EXPECTED", reason="market closed; submission skipped without retry")
             raise BrokerError("market closed; submission skipped without retry", "EXPECTED")
         if self.no_orders:
@@ -135,7 +149,7 @@ class Runtime:
             price = None
             if order_type == "LIMIT":
                 quote = self.broker.quote(symbol)
-                bid, ask = fresh_quote(quote, self.broker.now())
+                bid, ask = fresh_quote(quote, self.now())
                 price = tick_price(bid, self.broker.tick_size(symbol), False)
             fields = {"symbol": symbol, "side": "SELL" if p["side"] == "LONG" else "BUY",
                       "order_type": order_type, "quantity": p["quantity"], "price": price,
@@ -157,7 +171,7 @@ class Runtime:
     def position_job(self, snap, p, first_fill=None):
         context = self.broker.position_context(snap, p)
         job = {**context, "account": snap["account"], "orders": snap["orders"], "orders_complete": True,
-               "now_utc": self.broker.now(), "symbol": p["symbol"], "instrument": p["instrument"],
+               "now_utc": self.now(), "symbol": p["symbol"], "instrument": p["instrument"],
                "position_side": p["side"], "position_quantity": p["quantity"], "no_orders": False,
                "tick_size": self.broker.tick_size(p["symbol"]), "quote": self.broker.quote(p["symbol"])}
         if first_fill:
@@ -170,7 +184,7 @@ class Runtime:
             p = self.holding(snap, symbol)
             if not p:
                 return True
-            if self.floor_latch or mode(snap["now_utc"]) == "FLATTEN" or p["side"] == "SHORT" or p["instrument"] == "PUT":
+            if self.floor_latch or mode(self.now()) == "FLATTEN" or p["side"] == "SHORT" or p["instrument"] == "PUT":
                 return self.exit_position(symbol)
             try:
                 plan = position(self.position_job(snap, p, first_fill))
@@ -221,17 +235,18 @@ class Runtime:
 
     def management(self, flatten=False):
         snap = self.snapshot()
-        if not regular_session(snap["now_utc"]):
+        if not regular_session(self.now()):
             flat = not snap["positions"] and not self.active(snap)
             self.event("EXPECTED", reason="market closed; preserve resting protection, no mutation or retry")
             self.event("MANAGEMENT_COMPLETE", success=flat, positions=len(snap["positions"]), flatten=flatten)
             return flat
-        flatten = flatten or self.floor_latch or mode(snap["now_utc"]) == "FLATTEN"
+        flatten = flatten or self.floor_latch or mode(self.now()) == "FLATTEN"
         if flatten and not self.cancel_confirm([o["order_id"] for o in self.active(snap)]):
             return False
         success = True
         if not flatten:
-            buys = [o["order_id"] for o in self.active(snap) if o["side"] == "BUY"]
+            shorts = {p["symbol"] for p in snap["positions"] if p["quantity"] and p["side"] == "SHORT"}
+            buys = [o["order_id"] for o in self.active(snap) if o["side"] == "BUY" and o["symbol"] not in shorts]
             try:
                 success = self.cancel_confirm(buys)
             except BrokerError as error:
@@ -317,7 +332,7 @@ class Runtime:
         symbol = row["option"]["code"] if row["side"] == "CALL" else "US." + row["ticker"]
         quote = self.broker.quote(symbol)
         job = {"account": snap["account"], "orders": snap["orders"], "orders_complete": True,
-               "now_utc": self.broker.now(), "cycle_id": row["cycle_id"], "symbol": symbol,
+               "now_utc": self.now(), "cycle_id": row["cycle_id"], "symbol": symbol,
                "audit_valid": True, "management_complete": True, "no_orders": False,
                "quote": quote, "tick_size": self.broker.tick_size(symbol), "sizing": sizing,
                "max_cash_buy_quantity": self.broker.max_buy(symbol, sizing["entry"]),
@@ -350,7 +365,7 @@ class Runtime:
         try:
             managed = self.management(flatten)
             snap = self.snapshot()
-            if flatten or mode(snap["now_utc"]) != "ENTRY":
+            if flatten or mode(self.now()) != "ENTRY":
                 self.event("EXPECTED", reason="outside entry window", management_complete=managed)
                 return self.result()
             if not managed or self.uncertain or self.floor_latch:
@@ -359,14 +374,14 @@ class Runtime:
             if scout is None:
                 return self.result()
             bundle = scout()
-            checked = audit({**bundle, "now_utc": self.broker.now(), "position_count": len(snap["positions"]), "reconciled": True})
+            checked = audit({**bundle, "now_utc": self.now(), "position_count": len(snap["positions"]), "reconciled": True})
             if checked["status"] != "VALID":
                 self.event("ERROR", reason="invalid Scout output", audit=checked)
                 return self.result()
             rows = [json.loads(line, object_pairs_hook=unique_object) for line in bundle["text"].splitlines() if line.strip()]
             for row in rows:
                 if row["side"] != "HOLD":
-                    if (timestamp(self.broker.now()) - timestamp(row["cycle_id"])).total_seconds() > 120:
+                    if (timestamp(self.now()) - timestamp(row["cycle_id"])).total_seconds() > 120:
                         self.event("EXPECTED", reason="proposal expired before execution", ticker=row["ticker"])
                         continue
                     self.enter(row)

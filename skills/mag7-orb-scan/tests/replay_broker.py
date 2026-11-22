@@ -28,6 +28,7 @@ class ReplayBroker:
         self.missing_fill_time = False
         self.empty_tag = False
         self.fees = 0
+        self.market_clock = None
 
     def now(self):
         return self.clock
@@ -59,12 +60,18 @@ class ReplayBroker:
                 continue
             q = self.quotes[symbol]
             unit = 100 if p["instrument"] in ("CALL", "PUT") else 1
-            mv = p["quantity"] * q["bid"] * unit
             cost = p["quantity"] * p["fill_price"] * unit
+            if p["side"] == "SHORT":
+                mark = q.get("last", q["bid"])
+                mv = -p["quantity"] * mark * unit
+                unrealized += cost + mv
+            else:
+                mv = p["quantity"] * q["bid"] * unit
+                unrealized += mv - cost
             value += mv
-            unrealized += mv - cost
-            rows.append({**p, "symbol": symbol, "market_value": mv, "cost_basis": cost})
-        return {"account": self.account(), "now_utc": self.clock, "orders_complete": True,
+            rows.append({**p, "symbol": symbol, "market_value": abs(mv), "cost_basis": cost})
+        return {"account": self.account(), "now_utc": self.clock,
+                "market_clock": self.market_clock or self.clock, "orders_complete": True,
                 "positions_complete": True, "orders": copy.deepcopy(self.orders), "positions": rows,
                 "net_assets": self.forced_nav if self.forced_nav is not None else self.cash + value,
                 "cash_available": self.cash, "today_realized": self.realized, "unrealized": unrealized, "kill": False}
@@ -142,9 +149,12 @@ class ReplayBroker:
 
     def position_context(self, snap, p):
         order = next(o for o in snap["orders"] if o["order_id"] == p["entry_order_id"])
-        fill = {"order_id": order["order_id"], "time": order.get("fill_time"), "time_source": "broker_fill", "price": order.get("fill_price")}
+        fill = {"order_id": order["order_id"], "time": order.get("fill_time"), "time_source": "broker_order_update", "price": order.get("fill_price")}
         if self.missing_fill_time:
             fill["time"] = None
+        tags = [read_tag(o.get("text")) for o in snap["orders"] if o["symbol"] == p["symbol"]]
+        stops = [t["s"] for t in tags if t and isinstance(t.get("s"), (int, float))]
         return {"fill": fill, "management": {"history_complete": True,
                 "bars_since_fill": [b for b in self.bars.get(p["symbol"], []) if not fill["time"] or timestamp(b["end"]) >= timestamp(fill["time"])],
-                "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False}}
+                "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False,
+                "highest_enforced_stop": max(stops) if stops else None}}

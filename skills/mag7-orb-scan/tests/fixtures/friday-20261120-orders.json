@@ -1,0 +1,217 @@
+{
+  "note": "Friday 2026-11-20 paper-session orders for acc 5829927, reconstructed from the live Slack relays in dashboard/test/fixtures/friday-20261120.json. Field names follow the moomoo backend (code, trd_side, order_type, dealt_qty, order_status). Values in `derived` were not printed by the broker; they are the cycle timestamps and the P1 remark tags the running code writes.",
+  "source": "dashboard/test/fixtures/friday-20261120.json",
+  "observed_at": "2026-11-20T21:10:00Z",
+  "derived": [
+    "create_time",
+    "update_time",
+    "text"
+  ],
+  "orders": [
+    {
+      "order_id": "3412158",
+      "code": "US.TSLA",
+      "trd_side": 2,
+      "order_type": 1,
+      "qty": "68",
+      "price": "364.02",
+      "dealt_qty": "68",
+      "dealt_avg_price": "364.06",
+      "order_status": 5,
+      "create_time": 1795189620000,
+      "update_time": 1795189651000,
+      "text": "P1:{\"e\":\"3412158\",\"f\":\"S\"}"
+    },
+    {
+      "order_id": "3412292",
+      "code": "US.TSLA",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "68",
+      "price": "353.14",
+      "dealt_qty": "0",
+      "dealt_avg_price": null,
+      "order_status": 9,
+      "create_time": 1795190580000,
+      "update_time": 1795191393000,
+      "text": "P1:{\"p\":\"bba094ca93b3e424\",\"h\":0.02}"
+    },
+    {
+      "order_id": "3412521",
+      "code": "US.AAPL",
+      "trd_side": 2,
+      "order_type": 1,
+      "qty": "72",
+      "price": "347.84",
+      "dealt_qty": "72",
+      "dealt_avg_price": "347.935",
+      "order_status": 5,
+      "create_time": 1795191381000,
+      "update_time": 1795191412000,
+      "text": "P1:{\"e\":\"3412521\",\"f\":\"S\"}"
+    },
+    {
+      "order_id": "3412522",
+      "code": "US.TSLA",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "68",
+      "price": "353.14",
+      "dealt_qty": "68",
+      "dealt_avg_price": "353.137",
+      "order_status": 5,
+      "create_time": 1795191424000,
+      "update_time": 1795194312000,
+      "text": "P1:{\"p\":\"bba094ca93b3e424\",\"h\":0.02}"
+    },
+    {
+      "order_id": "3412527",
+      "code": "US.AAPL",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "72",
+      "price": "337.50",
+      "dealt_qty": "0",
+      "dealt_avg_price": null,
+      "order_status": 9,
+      "create_time": 1795191418000,
+      "update_time": 1795207547000,
+      "text": "P1:{\"p\":\"ef08a1680f2e0425\",\"h\":0.03}"
+    },
+    {
+      "order_id": "3413288",
+      "code": "US.AAPL",
+      "trd_side": 1,
+      "order_type": 3,
+      "qty": "72",
+      "price": null,
+      "dealt_qty": "72",
+      "dealt_avg_price": "344.09",
+      "order_status": 5,
+      "create_time": 1795207580000,
+      "update_time": 1795207599000,
+      "text": "P1:{\"x\":\"US.AAPL\",\"n\":1}"
+    }
+  ],
+  "orders_as_of_1636": [
+    {
+      "order_id": "3412158",
+      "code": "US.TSLA",
+      "trd_side": 2,
+      "order_type": 1,
+      "qty": "68",
+      "price": "364.02",
+      "dealt_qty": "68",
+      "dealt_avg_price": "364.06",
+      "order_status": 5,
+      "create_time": 1795189620000,
+      "update_time": 1795189651000,
+      "text": "P1:{\"e\":\"3412158\",\"f\":\"S\"}"
+    },
+    {
+      "order_id": "3412292",
+      "code": "US.TSLA",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "68",
+      "price": "353.14",
+      "dealt_qty": "0",
+      "dealt_avg_price": null,
+      "order_status": 9,
+      "create_time": 1795190580000,
+      "update_time": 1795191393000,
+      "text": "P1:{\"p\":\"bba094ca93b3e424\",\"h\":0.02}"
+    },
+    {
+      "order_id": "3412521",
+      "code": "US.AAPL",
+      "trd_side": 2,
+      "order_type": 1,
+      "qty": "72",
+      "price": "347.84",
+      "dealt_qty": "72",
+      "dealt_avg_price": "347.935",
+      "order_status": 5,
+      "create_time": 1795191381000,
+      "update_time": 1795191412000,
+      "text": "P1:{\"e\":\"3412521\",\"f\":\"S\"}"
+    },
+    {
+      "order_id": "3412522",
+      "code": "US.TSLA",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "68",
+      "price": "353.14",
+      "dealt_qty": "0",
+      "dealt_avg_price": null,
+      "order_status": 3,
+      "create_time": 1795191424000,
+      "update_time": 1795191424000,
+      "text": "P1:{\"p\":\"bba094ca93b3e424\",\"h\":0.02}"
+    },
+    {
+      "order_id": "3412527",
+      "code": "US.AAPL",
+      "trd_side": 1,
+      "order_type": 1,
+      "qty": "72",
+      "price": "337.50",
+      "dealt_qty": "0",
+      "dealt_avg_price": null,
+      "order_status": 3,
+      "create_time": 1795191418000,
+      "update_time": 1795191418000,
+      "text": "P1:{\"p\":\"ef08a1680f2e0425\",\"h\":0.03}"
+    }
+  ],
+  "positions_as_of_1636": [
+    {
+      "code": "US.TSLA",
+      "qty": "-68",
+      "cost_price": "364.06",
+      "position_side": "SHORT"
+    },
+    {
+      "code": "US.AAPL",
+      "qty": "-72",
+      "cost_price": "347.935",
+      "position_side": "SHORT"
+    }
+  ],
+  "cash_as_of_1636": {
+    "balance": "149807.40",
+    "hold": "0",
+    "total_asset": "100605.057",
+    "realized_profit": null,
+    "unrealized_profit": "597.27",
+    "short_mv": "49200.34",
+    "max_power_long": "200000"
+  },
+  "quotes_as_of_1636": {
+    "US.AAPL": {
+      "bid": 347.44,
+      "ask": 347.46,
+      "last": 347.45,
+      "ts": "2026-11-20T16:16:00Z"
+    },
+    "US.TSLA": {
+      "bid": 364.34,
+      "ask": 364.36,
+      "last": 364.35,
+      "ts": "2026-11-20T15:45:50Z"
+    }
+  },
+  "market_clock_as_of_1636": "2026-11-20T16:36:13Z",
+  "evidence": {
+    "3412158": "ORDER T-20261120-TSLA-01 TSLA SHORT 68 @ 364.02 | stop 369.48 (software) | target 353.10 | order_id 3412158",
+    "3412292": "ORDER T-20261120-TSLA-02 TSLA BUY 68 @ 353.14 (buy-to-cover resting target, entry-2R) | software stop 369.52 | order_id 3412292",
+    "3412521": "Sold limit 347.84, FILLED 72 @ 347.935 (order 3412521, ticket T-20261120-AAPL-01)",
+    "3412522": "ORDER T-20261120-TSLA-03 TSLA BUY 68 @ 353.14 | resting target re-placed | software stop 369.52 | order_id 3412522",
+    "3412527": "ORDER T-20261120-AAPL-02 AAPL BUY 72 @ 337.50 | resting profit target (entry - 2R) | order_id 3412527",
+    "3413288": "EXIT AAPL 72 @ 344.09 | flatten time stop 15:45 ET, short covered at market, order_id 3413288 | P&L 276.84",
+    "target_fill": "TSLA target 3412522 filled at 353.137",
+    "account": "equity $101,061.251 | day P&L +$1,061.25 | orders today 5 of 20 (3412158, 3412292, 3412521, 3412522, 3412527)",
+    "flatten": "read positions - AAPL short 72 @347.935, TSLA flat, no options; 1 open order 3412527 (AAPL BUY 72 limit 337.50)"
+  }
+}

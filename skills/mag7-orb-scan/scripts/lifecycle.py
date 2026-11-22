@@ -171,7 +171,7 @@ def position(job):
         matching = [o for o in observed if o["order_id"] == fill["order_id"] and o.get("symbol") == symbol and o.get("side") == "BUY"]
         if len(matching) != 1 or matching[0]["filled_quantity"] < quantity:
             raise RiskError("entry fill does not cover live position")
-        if fill.get("time_source") != "broker_fill":
+        if fill.get("time_source") not in ("broker_fill", "broker_order_update"):
             raise RiskError("actual broker fill timestamp unavailable")
         entry_tag = read_tag(matching[0].get("text")) or {}
         state = {}
@@ -182,20 +182,24 @@ def position(job):
             haircut = number(tags[0]["h"], "fill_half_spread", 0)
             if any(number(t["h"], "fill_half_spread", 0) != haircut for t in tags):
                 raise RiskError("conflicting fixed fill haircuts")
+            haircut_source = "resting take-profit remark"
         elif boolean(job.get("first_fill_observation", False), "first_fill_observation"):
             bid, ask = fresh_quote(job["fill_quote"], job["now_utc"])
             if abs((timestamp(job["fill_quote"]["ts"]) - timestamp(fill["time"])).total_seconds()) > 120:
                 raise RiskError("quote does not bracket first fill observation")
             haircut = float((Decimal(str(ask)) - Decimal(str(bid))) / 2)
+            haircut_source = "first fill quote"
         else:
-            raise RiskError("original fill haircut unavailable")
+            bid, ask = fresh_quote(job["quote"], job["now_utc"])
+            haircut = float((Decimal(str(ask)) - Decimal(str(bid))) / 2)
+            haircut_source = "current spread approximation"
         data = dict(job["management"], now_utc=job["now_utc"], fill_time=fill["time"], fill_price=fill["price"],
                     instrument=job["instrument"], quote=job["quote"], setup_family=family,
                     setup_stop=entry_tag.get("s"), base_target_gain=entry_tag.get("g"),
-                    fill_half_spread=haircut, highest_enforced_stop=None)
+                    fill_half_spread=haircut)
         decision = manage(data)
         protection = {"position_key": key, "fill_price": fill["price"], "fill_time": fill["time"],
-                      "fill_half_spread": haircut, "haircut_source": "first observed fill quote (within 120s)", **decision}
+                      "fill_half_spread": haircut, "haircut_source": haircut_source, **decision}
     except (RiskError, ValueError, KeyError, TypeError):
         decision = {"action": "EXIT", "reason": "protection inputs unavailable or inconsistent"}
         state = job.get("state")
