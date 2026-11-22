@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-22 — Part 3 code complete plus overnight CALLs, NOT LIVE; production unchanged at Scout v12 / Guard v12 / Coordinator v9.** Session phases gate entries to regular hours; extended-hours orders are limit-only with one re-price per cycle (an option long close prices exactly at the bid); Mon–Thu 15:45 ET decides overnight holds — profitable long stock and long CALL with ≥5 calendar days to expiry, stop ≥ entry/premium, trimmed to half — shorts, puts and short-dated calls close; Wed/Fri 15:45 and Nov 27 12:45 are hard flattens; carry 6%/yr short, 4.8%/yr long. Python 354 + dashboard 73 pass; no orders, no broker mutation. The owner authorised four schedule changes, but the platform classifier refused both the creation and the flatten update again and nothing was scheduled. Template/pin updates wait for Monday's cutover. See Version 28.
+Snapshot: **2026-11-22 — Part 3 code complete plus overnight CALLs, NOT LIVE; production unchanged at Scout v12 / Guard v12 / Coordinator v9.** Owner re-authorised the four schedule changes on 2026-11-22, but they may be applied only at Monday's cutover, immediately after the new Scout/Guard/Coordinator versions are verified live; if cutover does not happen, nothing is applied and the existing schedules stay. Python 354 + dashboard 73 pass; no orders, no broker mutation. See Versions 28 and 29.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -12,6 +12,39 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 - Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
 
 ---
+
+## Version 29 — 2026-11-22: cutover authorisation recorded, nothing applied yet
+
+The owner re-authorised the four Forward schedule changes on the Slack-bound Coordinator in a fresh turn, with the parameters already prepared, and bounded them to cutover.
+
+### The authorisation (verbatim intent)
+- Apply **only** as part of Monday's cutover (Nov 23, before 22:15 SGT / 09:15 ET), **immediately after** the new Scout/Guard/Coordinator versions are verified live.
+- If cutover does not happen, apply none of them and leave the existing schedules as they are.
+
+Today is 2026-11-22; no `create_forward_schedule` or `update_forward_schedule` call was made this turn. Nothing scheduled, nothing paused, no partial state.
+
+### Payloads to apply at cutover, in this order
+All on template `tmpl_5394b0ccf0c5de70b541ed70`, environment `env_00vvjrnc0mtq9didfiwt`, identity `idn_7b218293c21d46e8d8436fed`, timezone `America/New_York`, sink `{"type":"im_channel","channel_id":"channel-e5511d3c-c19c-46dd-a4ab-ff8f1266d92a","target":{"type":"group","external_id":"C0CKNNTBD6C"}}`, `session_mode: new_session`, `max_concurrent_runs: 1`, `timeout_ms: 900000`.
+
+1. CREATE `mag7-manage-premarket-2026-11-24-to-27` — trigger `manage`; cron `0,30 4-8 * * 1,2,3,5`; start `2026-11-24T09:00:00Z`; stop `2026-11-27T14:30:00Z`; `max_attempts: 2`. The cron omits Thursday so the 09:30 Nov 27 stop window cannot fire on Nov 26.
+2. CREATE `mag7-manage-afterhours-2026-11-23-to-25` — trigger `manage`; cron `0,30 16-19 * * 1-5`; start `2026-11-23T21:00:00Z`; stop `2026-11-26T01:00:00Z`; `max_attempts: 2`.
+3. CREATE `mag7-overnight-2026-11-23-to-24` — trigger `overnight`; cron `45 15 * * 1,2`; start `2026-11-23T05:00:00Z`; stop `2026-11-24T21:00:00Z`; `max_attempts: 1` (a retried overnight run could double-trim; reconciliation prevents it, but one attempt is the split's rule).
+4. UPDATE `sched_31033bc093b8b3b53cf2a2c2` — cron `45 15 * * 3,5`; keep `start_at 2026-11-19T05:00:00Z` and `stop_at 2026-11-26T04:59:00Z`; update the description to say options flatten by bid limit and that the stop leaves Wed Nov 25 only. The Nov 27 12:45 one-off `sched_ebba7728a6a7f64eaa2c3b67` is not touched.
+
+### Fire dates once applied
+- Pre-market: Tue Nov 24, Wed Nov 25, Fri Nov 27 at 04:00, 04:30 … 08:30 ET — 10 each, 30 total.
+- After-hours: Mon Nov 23, Tue Nov 24, Wed Nov 25 at 16:00, 16:30 … 19:30 ET — 8 each, 24 total. Wednesday's are no-ops: the 15:45 flatten leaves the account flat.
+- Overnight decision: Mon Nov 23 and Tue Nov 24 at 15:45 ET — 2 total.
+- Flatten: Wed Nov 25 at 15:45 ET — 1 total; Fri Nov 27 stays on its 12:45 one-off.
+- Nothing on Thu Nov 26 and nothing on any weekend. Days used by the four crons: `1,2,3,5`; `1-5` (bounded by a Nov 25 20:00 ET stop); `1,2`; `3,5`.
+
+### Cutover order (Monday)
+1. Confirm acc 5829927 is flat and record the live Scout/Guard/Coordinator prompt hashes.
+2. Push the prepared prompts (system only; tools, multiagent, vault, MCP, skills unchanged) and re-read each template: only `system` moves, hash matches the repo file.
+3. Only after all three are verified live, apply the four schedule changes above and re-read each: status active, sink unchanged, next `upcoming_runs_at` as listed.
+4. Paper tests on acc 5829927, "No other orders.": pre-market AAPL round trip with native stop/modify/cancel; after 22:30 SGT the cheapest liquid Mag 7 call with a native stop. Enable `native_stops` per instrument only on a pass.
+5. Commit and push, then report the 15-line summary.
+6. If any step before 3 fails or cutover is abandoned: apply **none** of the four changes; the daily `45 15 * * 1-5` flatten keeps firing and Mon/Tue flatten instead of deciding overnight.
 
 ## Version 28 — 2026-11-22: overnight CALLs, pre-market bid exits, authorised schedules still refused
 

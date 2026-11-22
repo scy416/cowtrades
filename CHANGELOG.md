@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-22 — cutover authorisation for four schedule changes recorded, nothing applied
+
+- Owner re-authorised the pre-market management schedule, the after-hours management schedule, the overnight-decision run and the flatten cron change to `45 15 * * 3,5`, bounded to Monday's cutover and only after the new Scout/Guard/Coordinator versions are verified live; if cutover does not happen, none is applied.
+- No schedule call made this turn. Exact payloads, fire dates (nothing Nov 26 or any weekend) and the cutover order are recorded in `AGENTS.md` Version 29.
+- Overnight long CALLs (≥5 days to expiry, trimmed to half, pre-market bid limits) and the pre-market option exit at the bid are committed in `81b20d5`; python 354 and dashboard 73 pass.
+
 ## 2026-11-22 — overnight CALLs, pre-market bid exits, schedule authorisation refused
 
 - `hold_overnight()`: a long CALL with ≥5 calendar days to expiry follows the stock rule (in profit, software stop ≥ premium, trimmed to half of the original contracts); puts, shorts and short-dated calls close. `contract_expiry()` reads the expiry from the contract code.
