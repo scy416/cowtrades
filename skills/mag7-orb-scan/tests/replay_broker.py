@@ -131,7 +131,7 @@ class ReplayBroker:
             if order_type != "LIMIT":
                 raise AssertionError("unexpected market entry in replay")
             self._fill(order, int(quantity * self.entry_fill_fraction), min(price, quote["ask"]))
-        elif order_type == "MARKET" or (self.exit_limit_fills and price <= quote["bid"]):
+        elif order_type == "MARKET" or (order_type == "LIMIT" and self.exit_limit_fills and price <= quote["bid"]):
             self._fill(order, quantity, quote["bid"])
         return order["order_id"]
 

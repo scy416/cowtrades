@@ -119,7 +119,7 @@ def order_request(operation, fields, verified_account):
     if not match or match[1] not in MAG7:
         raise RiskError("order symbol outside Mag 7")
     side = {"BUY": 1, "SELL": 2}.get(fields.get("side"))
-    kind = {"LIMIT": 1, "MARKET": 3}.get(fields.get("order_type"))
+    kind = {"LIMIT": 1, "MARKET": 3, "STOP": 4}.get(fields.get("order_type"))
     quantity = count(fields.get("quantity"), "order quantity")
     if side is None or kind is None or quantity < 1:
         raise RiskError("order side, type or quantity invalid")
@@ -127,7 +127,7 @@ def order_request(operation, fields, verified_account):
     if not isinstance(text, str) or not text.startswith("P1:") or len(text.encode("utf-8")) > 100:
         raise RiskError("bounded Phase 1 order text required")
     args.update(symbol=symbol, order_side=side, order_type=kind, qty=str(quantity), text=text)
-    if kind == 1:
+    if kind in (1, 4):
         price = number(fields.get("price"), "limit price", 0.000001)
         args["price"] = format(Decimal(str(price)), "f")
     elif fields.get("price") is not None:
@@ -197,7 +197,8 @@ def order_row(row):
         raise BrokerError("order identity unavailable", "REQUEST")
     symbol = pick(row, "code", "symbol")
     side = {1: "BUY", 2: "SELL"}.get(pick(row, "trd_side", "side"))
-    kind = {1: "LIMIT", 3: "MARKET"}.get(pick(row, "order_type", "type"))
+    # Order-type codes for native stops are unverified until the 2026-11-23 paper test.
+    kind = {1: "LIMIT", 3: "MARKET", 4: "STOP", 5: "STOP_LIMIT"}.get(pick(row, "order_type", "type"))
     if side is None or kind is None:
         raise BrokerError("order %s side or type unmapped" % oid, "REQUEST")
     quantity = integer(pick(row, "qty", "quantity"), "order quantity")
@@ -213,7 +214,7 @@ def order_row(row):
         raise BrokerError("order %s marked cancelled but fully filled" % oid, "REQUEST")
     price = pick(row, "price")
     price = None if price in (None, 0, "0", "0.0") else numeric(price, "order price", 0.000001)
-    if kind == "LIMIT" and price is None:
+    if kind in ("LIMIT", "STOP", "STOP_LIMIT") and price is None:
         raise BrokerError("order %s limit price unavailable" % oid, "REQUEST")
     average = pick(row, "dealt_avg_price", "avg_fill_price", "average_fill_price")
     fill_price = numeric(average, "fill price", 0.000001) if filled else None

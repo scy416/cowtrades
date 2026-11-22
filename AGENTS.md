@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-22 08:50 SGT / 2026-11-21 19:50 ET — Phase 1 NOT LIVE (weekend Part 1 done; production unchanged at Scout v12 / Guard v12 / Coordinator v9).** The broker port is now driven by the real 2026-11-20 responses — six final orders and the 16:36 snapshot, committed as `skills/mag7-orb-scan/tests/fixtures/friday-20261120-orders.json` — with 17 adapter tests; the runtime takes its clock from the broker market clock, rebuilds realised P&L by FIFO when the broker reports null, and recovers the fill haircut and highest enforced stop from broker remarks. Four Friday defects are closed in code with tests. Python 345 + dashboard 72 pass; a no-orders replay of Friday's 16:30:40Z book produced zero broker mutations. Still unbuilt: production MCP transport and response mapping, Memory Store, account-wide serialisation, and first-fill haircut measurement while `no_orders` is on. Monday's paper-order tests and Parts 2–3 (native stops, spreads, extended hours) are outstanding; no cutover is promised. See Version 25 and `docs/PRD.md`.
+Snapshot: **2026-11-22 11:05 SGT / 2026-11-21 22:05 ET — Phase 1 NOT LIVE (weekend Parts 1–2 done; production unchanged at Scout v12 / Guard v12 / Coordinator v9).** The highest enforced stop is now persisted in the resting take-profit remark (`{"p","h","s"}`) and re-placed whenever the ratchet raises it, so a restart recovers it; a native broker stop plan (place / confirm-cancel / replace, one stop, software ladder as backup) exists behind `Runtime(native_stops=False)`, and a deterministic bull call debit-spread selector refuses anything but rich IV and orders the long leg first on open and the short leg first on close. Stop order-type codes 4/5 and pair execution are unverified until Monday's acc-5829927 test, which is why both features stay off. Python 369 + dashboard 72 pass; no orders, no broker mutation, no production change. Parts 3 (schedules) outstanding. See Version 26 and `docs/PRD.md`.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -12,6 +12,58 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 - Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
 
 ---
+
+## Version 26 — 2026-11-22 11:05 SGT / 2026-11-21 22:05 ET: enforced stop persisted, native stop plan, spread selector, NOT LIVE
+
+Part 2 of the weekend build. **Answer to the owner's question: the moving stop was NOT persisted.** The
+resting take-profit remark carried only `{"p", "h"}` and was not re-placed when the ratchet moved, so
+`position_context` could only recover the *initial* stop from the entry remark; a raised stop was lost on
+the next restart. Fixed and covered by tests.
+
+### Stop persistence — `lifecycle.position()`
+
+- The take-profit remark is now `{"p", "h", "s"}` where `s` is `highest_enforced_stop` rounded to 4 dp
+  (still under 100 bytes). The exact-tag `PROTECTED` comparison therefore fails whenever the stop rises,
+  which forces cancel-confirm-then-replace of the target — so every ratchet step rewrites the durable
+  record. Replay of the synthetic lifecycle now captures `s` = 0.9945 → 1.53 → 1.7595 across three
+  replacements.
+- `broker_data.position_context()` already takes `max` of every `s` on the symbol; with `s` on the target
+  that is the enforced stop after a restart. `risk.manage()` already honours `highest_enforced_stop`
+  monotonically, so recall is durable without a Memory Store.
+- Cost: one cancel + one submit per ratchet step (10/20/30% gates), not per cycle.
+
+### Native stops — plan in `lifecycle.stop_plan()`, execution behind a flag
+
+- One stop per position, long or short. `STOP` when none exists, `OK` when price and quantity already
+  match, otherwise cancel the live stop and confirm before placing the replacement; `PENDING_CANCEL`
+  yields `RECONCILE`, never a second stop. Two working stops raise. Flatten or a flat position cancels it.
+- `Runtime(native_stops=False)` (default **off**) places the stop after the fill/protection cycle and leaves the resting target in place. When a native stop is working, a software stop breach becomes `HOLD`
+  ("software stop breached; native stop is working") and `STOP_WORKING` is logged instead of selling, so
+  the two never exit independently; if the stop disappears the software ladder resumes on the next cycle.
+- `broker_data.order_request()` now emits `order_type` 4 for `STOP`, and `order_row()` maps 4/5 to
+  `STOP`/`STOP_LIMIT`. **Those codes are unverified** — the broker's stop/modify surface is untested until
+  the Monday paper test, which is why the flag is off and production is untouched.
+
+### Bull call debit spreads — `scripts/spreads.py` (selection only)
+
+- IV gate: `iv_percentile >= 0.70` (0–1 fraction); anything else returns `NO_SPREAD`, never a naked call
+  dressed as a spread.
+- Long leg: call, delta 0.45–0.60 closest to 0.50; short leg: same expiry, strictly higher strike, delta
+  0.25–0.35 closest to 0.30. Both need a two-sided quote, ≤5% spread, OI ≥ 500, 100x multiplier, ≥5 days,
+  Mag 7 underlying (never QQQ, never a put), positive net debit, debit premium ≤ min($5,000, 5% equity).
+- `legs()` encodes the required order: open = BUY long then SELL short; close = BUY short then SELL long.
+  `legal()` refuses anything that is not two distinct legs.
+- Not wired to execution: the pair must be proven on acc 5829927 before it can be sent.
+
+### Tests
+
+Python **369** (scan 66, option 39, broker_data 23, broker_real 17, risk 64, phase1 60, lifecycle 43,
+runtime 38, replay 6, spread 13) and dashboard 72 — all pass. New: `StopPersistence` (6), `StopPlan` (3),
+`NativeStops` (2), `run_spread_tests.py` (13); broker-real and replay expectations updated for the
+ratchet-driven target replacement.
+
+No template, pin, schedule, control, skill or order change. Production stays Scout v12 / Guard v12 /
+Coordinator v9; native stops and spreads stay off until Monday's paper-order test passes.
 
 ## Version 25 — 2026-11-22 08:50 SGT / 2026-11-21 19:50 ET: real Friday responses wired into the adapter, NOT LIVE
 
@@ -1845,6 +1897,8 @@ actions before it goes live" asked for.
 No Scout or Guard change, no schedule change, no `control.json`, and **no orders** in this version.
 
 ## Changelog
+
+- 2026-11-22 11:05 SGT (2026-11-21 22:05 ET) — Version 26 logged. Part 2, code only, **no template, pin, schedule, control or order change**. The enforced stop was **not** persisted before this: the take-profit remark held only `p`/`h`, so a ratchet was lost on restart. It now carries `s` (4 dp) and any rise changes the exact tag, forcing cancel-confirm-then-replace; replay captures `s` 0.9945 → 1.53 → 1.7595. `lifecycle.stop_plan()` plans one native stop (STOP / OK / cancel-then-replace, RECONCILE on pending cancel, duplicates refused) and `Runtime(native_stops=False)` executes it only when the flag is on, logging `STOP_WORKING` instead of selling when a software breach happens under a working native stop — never two exits. `order_request` emits order_type 4 and `order_row` maps 4/5, both **unverified until Monday**. `scripts/spreads.py` gates on `iv_percentile >= 0.70`, picks 0.50/0.30 delta legs on the same expiry with the short strike higher, caps the debit, and encodes open = BUY long then SELL short, close = BUY short then SELL long; not wired to execution. Python 369 + dashboard 72 pass. Next: Part 3 (schedules) and Monday's paper-order tests.
 
 - 2026-11-22 08:50 SGT (2026-11-21 19:50 ET) — Version 25 logged. Part 1 of the weekend build, **Phase 1 still NOT LIVE, no template/schedule/pin/control change, no orders**. Real Friday responses (3412158, 3412292, 3412522 @ 353.137, 3412521, 3412527, cover 3413288 72 @ 344.09) are now a committed fixture (`tests/fixtures/friday-20261120-orders.json`) and `run_broker_real_tests.py` (17) maps them through the adapter: status 0–12, string numerics, dealt_avg_price as fill price, FIFO realised when the broker reports null, market clock, position_context fill time from the order update, haircut from the TP remark, highest enforced stop from carried remarks. Four Friday defects fixed with tests: CALL lines carrying stock prices / `cycle_id="unknown"` rejected in `risk.validate`, management cancels BUYs except on short symbols (3412292 survives), runtime `now()` uses the broker market clock with a CLOCK skew event, unreadable haircut rebuilt from the current spread. Dry run `tests/dry_run_friday.py` → `tests/replay-friday-dry-run-20261120.json`: 0 broker mutations, both positions kept, two SUPPRESSED cancels. Python 345 + dashboard 72 pass. Next: Part 2 (native stops primary, IV-conditional bull call debit spreads, each live only if its Monday test passes).
 

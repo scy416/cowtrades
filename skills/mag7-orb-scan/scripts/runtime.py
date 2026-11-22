@@ -2,7 +2,7 @@ import copy
 import json
 from decimal import Decimal
 
-from lifecycle import ACTIVE, TERMINAL, entry, identity, mode, position, read_tag, regular_session, text_tag
+from lifecycle import ACTIVE, TERMINAL, entry, identity, mode, position, read_tag, regular_session, stop_plan, text_tag
 from phase1 import audit, tick_price
 from risk import RiskError, account_gate, count, fresh_quote, number, timestamp, unique_object
 from scan import MAG7, to_et
@@ -16,11 +16,14 @@ class BrokerError(Exception):
 
 
 class Runtime:
-    def __init__(self, broker, no_orders=True, polls=3):
+    def __init__(self, broker, no_orders=True, polls=3, native_stops=False):
         if type(no_orders) is not bool or type(polls) is not int or not 1 <= polls <= 5:
+            raise RiskError("invalid runtime controls")
+        if type(native_stops) is not bool:
             raise RiskError("invalid runtime controls")
         self.broker = broker
         self.no_orders = no_orders
+        self.native_stops = native_stops
         self.polls = polls
         self.events = []
         self.uncertain = False
@@ -200,10 +203,15 @@ class Runtime:
                            take_profit_order_id=plan["take_profit_order_id"], take_profit_price=plan["take_profit_price"],
                            management_action=protection.get("action"),
                            **{key: value for key, value in protection.items() if key != "action"})
+                if not self.maintain_stop(symbol, protection):
+                    self.event("STOP_ERROR", symbol=symbol, reason="native stop not confirmed; software stop is the backup")
                 return True
             if plan["action"] == "RECONCILE":
                 self.event("ERROR", symbol=symbol, reason=plan["reason"])
                 return False
+            if plan["action"] == "HOLD" and "native stop is working" in str(protection.get("reason")):
+                self.event("STOP_WORKING", symbol=symbol, native_stop=plan.get("native_stop"))
+                return True
             if protection.get("action") == "EXIT" or plan["action"] in ("SELL_MARKET", "BUY_MARKET"):
                 return self.exit_position(symbol, emergency="stop" not in protection)
             if plan["action"] == "CANCEL":
@@ -232,6 +240,47 @@ class Runtime:
             return False
         self.event("UNPROTECTED", symbol=symbol, reason="protection could not be confirmed")
         return self.exit_position(symbol, emergency=True)
+
+    def maintain_stop(self, symbol, protection):
+        if not self.native_stops or self.no_orders:
+            return True
+        desired = protection.get("stop")
+        if desired is None or protection.get("action") not in ("HOLD", None):
+            return True
+        snap = self.snapshot()
+        p = self.holding(snap, symbol)
+        if p is None:
+            return True
+        job = {"account": snap["account"], "orders": snap["orders"], "orders_complete": True,
+               "now_utc": self.now(), "symbol": symbol, "position_side": p["side"],
+               "position_quantity": p["quantity"], "no_orders": False, "flatten": False,
+               "tick_size": self.broker.tick_size(symbol), "desired_stop": desired,
+               "fill": {"order_id": p["entry_order_id"]}}
+        step = stop_plan(job)
+        if step["action"] == "OK":
+            return True
+        if step["action"] == "RECONCILE":
+            self.event("ERROR", symbol=symbol, reason=step["reason"])
+            return True
+        if step["action"] == "CANCEL":
+            if not self.cancel_confirm(step["fields"]["order_ids"]):
+                return False
+            job["orders"] = self.snapshot()["orders"]
+            job["now_utc"] = self.now()
+            step = stop_plan(job)
+        if step["action"] != "STOP":
+            self.event("ERROR", symbol=symbol, reason="unexpected native stop plan", plan=step)
+            return False
+        fields = step["fields"]
+        oid = self.mutate("submit", **fields)
+        if self.no_orders:
+            return False
+        order, _ = self.poll_order(oid)
+        if order["state"] not in ACTIVE:
+            self.event("ERROR", symbol=symbol, reason="native stop not working", order_id=oid, state=order["state"])
+            return False
+        self.event("STOP_SET", symbol=symbol, order_id=oid, price=fields["price"], reason=step.get("reason"))
+        return True
 
     def management(self, flatten=False):
         snap = self.snapshot()

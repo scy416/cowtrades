@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 sys.path.insert(0, os.path.dirname(__file__))
 from broker_data import order_row, position_context, realised_from_fills, snapshot
-from lifecycle import ACCOUNT_NAME, position, text_tag
+from lifecycle import ACCOUNT_NAME, position, read_tag, text_tag
 from risk import validate
 from runtime import BrokerError, Runtime
 from replay_broker import ReplayBroker
@@ -165,6 +165,15 @@ class Defects(unittest.TestCase):
                             "side": "SELL", "type": "LIMIT", "symbol": "US.TSLA",
                             "price": first["fields"]["price"], "text": first["fields"]["text"]})
         j["management"]["highest_enforced_stop"] = 350.5
+        raised = position(j)
+        self.assertEqual(raised["action"], "CANCEL")
+        j["orders"][-1]["state"] = "CANCELLED"
+        restarted = position(j)
+        self.assertEqual(restarted["action"], "SELL_LIMIT")
+        self.assertEqual(read_tag(restarted["fields"]["text"])["s"], 350.5)
+        j["orders"].append({"order_id": "tp-2", "state": "WORKING", "quantity": 68, "filled_quantity": 0,
+                            "side": "SELL", "type": "LIMIT", "symbol": "US.TSLA",
+                            "price": restarted["fields"]["price"], "text": restarted["fields"]["text"]})
         restarted = position(j)
         self.assertEqual(restarted["action"], "PROTECTED")
         self.assertEqual(restarted["protection"]["fill_half_spread"], 0.01)

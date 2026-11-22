@@ -43,7 +43,12 @@ class RecordedReplay(unittest.TestCase):
 
     def test_captured_requests_cannot_reach_another_account(self):
         captures = self.report["synthetic_lifecycle"]["captured_requests"]
-        self.assertEqual([c["operation"] for c in captures], ["submit", "submit", "cancel", "submit"])
+        self.assertEqual([c["operation"] for c in captures],
+                         ["submit", "submit", "cancel", "submit", "cancel", "submit", "cancel", "submit"])
+        from lifecycle import read_tag
+        tags = [read_tag(c.get("text")) for c in captures if c["operation"] == "submit"]
+        self.assertTrue(all(t and t.get("p") and t.get("s") for t in tags[1:4]))
+        self.assertEqual([t["s"] for t in tags[1:4]], [0.9945, 1.53, 1.7595])
         for capture in captures:
             args = capture["mcp_request"]["arguments"]
             self.assertEqual((args["acc_id"], args["market"]), ("5829927", 100))

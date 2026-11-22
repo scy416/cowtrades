@@ -125,6 +125,34 @@ class Entry(unittest.TestCase):
         self.assertFalse(b.captured)
 
 
+class NativeStops(unittest.TestCase):
+    def test_stop_placed_once_and_cancelled_before_exit(self):
+        b = broker()
+        r = Runtime(b, no_orders=False, native_stops=True)
+        r.run(lambda: bundle())
+        stops = [o for o in b.orders if o["type"] == "STOP"]
+        self.assertEqual(len(stops), 1)
+        held = b.positions["US.AAPL261204C102000"]["quantity"]
+        self.assertEqual((stops[0]["side"], stops[0]["state"], stops[0]["quantity"]), ("SELL", "WORKING", held))
+        self.assertEqual(stops[0]["price"], 0.99)
+        request = b.captured[-1]["mcp_request"]
+        self.assertEqual((request["tool"], request["arguments"]["order_type"]), ("sim_trade_input_order", 4))
+        r.run(lambda: bundle())
+        self.assertEqual(len([o for o in b.orders if o["type"] == "STOP"]), 1)
+        b.set_quote("US.AAPL261204C102000", 2.2, 2.3)
+        r.run(lambda: bundle(), flatten=True)
+        self.assertEqual(stops[0]["state"], "CANCELLED")
+        self.assertIsNone(r.holding(r.snapshot(), "US.AAPL261204C102000"))
+    def test_software_ladder_remains_the_backup(self):
+        b = broker()
+        Runtime(b, no_orders=False).run(lambda: bundle())
+        self.assertEqual([o for o in b.orders if o["type"] == "STOP"], [])
+        b.set_quote("US.AAPL261204C102000", 0.9, 0.95)
+        r = Runtime(b, no_orders=False)
+        r.run(lambda: bundle())
+        self.assertTrue(any(e["action"] == "EXIT" for e in r.events))
+
+
 class Management(unittest.TestCase):
     def test_full_ratchet_and_exit_lifecycle(self):
         b, first = entered(); symbol = b.orders[0]["symbol"]; fill = b.orders[0]["fill_price"]

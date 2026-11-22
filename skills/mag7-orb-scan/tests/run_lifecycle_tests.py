@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from lifecycle import ACCOUNT_NAME, entry, mode, order_key, position, read_tag, text_tag
+from lifecycle import ACCOUNT_NAME, entry, mode, order_key, position, read_tag, stop_plan, text_tag
 from risk import RiskError
 
 NOW = "2026-11-20T15:30:00Z"
@@ -178,6 +178,81 @@ class ProtectionPath(unittest.TestCase):
         j, target = protected(); j["orders"][0]["text"] = text_tag({"f": "S"})
         j["now_utc"] = "2026-11-20T16:00:00Z"; j["quote"]["ts"] = j["now_utc"]
         self.assertEqual(position(j)["action"], "CANCEL")
+
+
+class StopPersistence(unittest.TestCase):
+    def ratchet_job(self):
+        j = held_job()
+        j["quote"].update(bid=10.5, ask=10.7)
+        j["management"] = {"history_complete": True, "bars_since_fill": [{"end": NOW, "close": 11.1}],
+                           "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False}
+        return j
+    def test_resting_target_remark_carries_the_enforced_stop(self):
+        result = position(self.ratchet_job())
+        self.assertEqual(result["action"], "SELL_LIMIT")
+        self.assertEqual(result["protection"]["highest_enforced_stop"], 10)
+        self.assertEqual(read_tag(result["fields"]["text"])["s"], 10)
+    def test_stop_is_recovered_from_remarks_after_restart(self):
+        j = self.ratchet_job(); add_order(j, position(j))
+        j.pop("state"); j["management"].pop("highest_enforced_stop", None)
+        j["management"]["highest_enforced_stop"] = 10
+        result = position(j)
+        self.assertEqual(result["action"], "PROTECTED")
+        self.assertEqual(result["protection"]["stop"], 10)
+    def test_raised_stop_forces_target_replacement(self):
+        j = self.ratchet_job(); target = add_order(j, position(j))
+        j["management"]["bars_since_fill"] = [{"end": NOW, "close": 12.2}]
+        j["quote"].update(bid=12, ask=12.2)
+        self.assertEqual(position(j)["action"], "CANCEL")
+        target["state"] = "CANCELLED"
+        result = position(j)
+        self.assertEqual(result["action"], "SELL_LIMIT")
+        self.assertEqual(read_tag(result["fields"]["text"])["s"], 11.6)
+    def test_native_stop_suppresses_the_software_exit(self):
+        j, target = protected()
+        j["orders"].append({"order_id": "stop-1", "state": "WORKING", "quantity": 2, "filled_quantity": 0,
+                            "side": "SELL", "type": "STOP", "symbol": j["symbol"], "price": 6.5})
+        j["quote"].update(bid=6.4, ask=6.6)
+        result = position(j)
+        self.assertEqual(result["action"], "HOLD")
+        self.assertEqual(result["native_stop"]["order_id"], "stop-1")
+    def test_software_exit_survives_after_native_stop_disappears(self):
+        j, target = protected(); j["quote"].update(bid=6.4, ask=6.6)
+        self.assertEqual(position(j)["action"], "CANCEL")
+    def test_duplicate_native_stops_are_refused(self):
+        j, target = protected()
+        for oid in ("stop-1", "stop-2"):
+            j["orders"].append({"order_id": oid, "state": "WORKING", "quantity": 2, "filled_quantity": 0,
+                                "side": "SELL", "type": "STOP", "symbol": j["symbol"], "price": 6.5})
+        with self.assertRaises(RiskError): position(j)
+
+
+class StopPlan(unittest.TestCase):
+    def plan_job(self):
+        j = protected()[0]
+        j.update(desired_stop=6.5, tick_size=0.01)
+        return j
+    def test_place_then_ok_then_replace(self):
+        j = self.plan_job()
+        self.assertEqual(stop_plan(j)["action"], "STOP")
+        j["orders"].append({"order_id": "stop-1", "state": "WORKING", "quantity": 2, "filled_quantity": 0,
+                            "side": "SELL", "type": "STOP", "symbol": j["symbol"], "price": 6.5})
+        self.assertEqual(stop_plan(j)["action"], "OK")
+        j["desired_stop"] = 8
+        replace = stop_plan(j)
+        self.assertEqual(replace["action"], "CANCEL")
+        self.assertEqual(replace["fields"]["order_ids"], ["stop-1"])
+        self.assertEqual(replace["next_fields"]["price"], 8)
+        j["orders"][-1]["state"] = "PENDING_CANCEL"
+        self.assertEqual(stop_plan(j)["action"], "RECONCILE")
+    def test_no_stop_without_a_position(self):
+        j = self.plan_job(); j["position_quantity"] = 0
+        j["orders"].append({"order_id": "stop-1", "state": "WORKING", "quantity": 2, "filled_quantity": 0,
+                            "side": "SELL", "type": "STOP", "symbol": j["symbol"], "price": 6.5})
+        self.assertEqual(stop_plan(j)["order_ids"], ["stop-1"])
+    def test_suppressed_when_orders_are_disabled(self):
+        j = self.plan_job(); j["no_orders"] = True
+        self.assertEqual(stop_plan(j)["action"], "SUPPRESSED")
 
 
 class FlattenPath(unittest.TestCase):

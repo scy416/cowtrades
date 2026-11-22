@@ -101,6 +101,50 @@ def cancel(job, active, reason):
     return command(job, "CANCEL", {"order_ids": [o["order_id"] for o in active]}, reason=reason)
 
 
+def native_stop(active, side):
+    want = "SELL" if side == "LONG" else "BUY"
+    found = [o for o in active if o.get("type") in ("STOP", "STOP_LIMIT") and o.get("side") == want]
+    if len(found) > 1:
+        raise RiskError("duplicate native stops on one position")
+    return None if not found else {"order_id": found[0]["order_id"], "price": found[0].get("price"),
+                                   "quantity": found[0]["quantity"] - found[0]["filled_quantity"]}
+
+
+def stop_plan(job):
+    """Native stop maintenance: one stop per position, replaced only after its cancel is confirmed."""
+    identity(job)
+    observed = orders(job)
+    symbol = job["symbol"]
+    side = job.get("position_side")
+    if side not in ("LONG", "SHORT"):
+        raise RiskError("live position side unavailable")
+    quantity = count(job.get("position_quantity"), "live position quantity")
+    active = [o for o in observed if o.get("symbol") == symbol and o["state"] in ACTIVE]
+    current = native_stop(active, side)
+    if boolean(job.get("flatten", False), "flatten") or quantity == 0:
+        if current:
+            return {"action": "CANCEL", "order_ids": [current["order_id"]], "reason": "no stop without a live position"}
+        return {"action": "NONE", "reason": "no position and no native stop"}
+    desired = number(job.get("desired_stop"), "desired_stop", 0.000001)
+    price = tick_price(desired, job["tick_size"], side == "SHORT")
+    key = order_key(job["fill"]["order_id"])
+    text = text_tag({"p": key, "z": "S"})
+    if current is None:
+        if any(o.get("side") == ("SELL" if side == "LONG" else "BUY") and o["state"] == "PENDING_CANCEL" for o in active):
+            return {"action": "RECONCILE", "reason": "wait for terminal cancellation before placing the stop"}
+        return command(job, "STOP", {"symbol": symbol, "side": "SELL" if side == "LONG" else "BUY",
+                                     "order_type": "STOP", "quantity": quantity, "price": price, "text": text},
+                       reason="place the native broker stop")
+    if current["quantity"] == quantity and current.get("price") == price:
+        return {"action": "OK", "order_id": current["order_id"], "price": price}
+    if any(o["state"] == "PENDING_CANCEL" for o in active):
+        return {"action": "RECONCILE", "reason": "wait for terminal cancellation before replacing the stop"}
+    return command(job, "CANCEL", {"order_ids": [current["order_id"]]},
+                   reason="cancel the live stop before replacing it", next_fields={
+                       "symbol": symbol, "side": "SELL" if side == "LONG" else "BUY", "order_type": "STOP",
+                       "quantity": quantity, "price": price, "text": text})
+
+
 def entry(job):
     identity(job)
     if mode(job["now_utc"]) != "ENTRY":
@@ -164,6 +208,7 @@ def position(job):
         return cancel(job, pending_buys, "cancel entry remainder before protecting confirmed fill")
     if any(o.get("side") != "SELL" for o in active):
         raise RiskError("unknown active order side")
+    native = native_stop(active, side)
     flatten = boolean(job.get("flatten", False), "flatten") or mode(job["now_utc"]) == "FLATTEN"
     try:
         fill = job["fill"]
@@ -204,6 +249,10 @@ def position(job):
         decision = {"action": "EXIT", "reason": "protection inputs unavailable or inconsistent"}
         state = job.get("state")
         protection = decision
+    if (not flatten and native and decision["action"] == "EXIT"
+            and decision.get("reason") == "software stop breached"):
+        return {"action": "HOLD", "reason": "software stop breached; native stop is working",
+                "native_stop": native, "protection": protection, "state": state}
     if flatten or decision["action"] == "EXIT":
         if active:
             return {**cancel(job, active, "cancel and confirm before exit"), "protection": protection, "state": state}
@@ -219,27 +268,31 @@ def position(job):
                                reason="exit bid limit; confirm/cancel before retry", protection=protection, state=state)
         return command(job, "SELL_MARKET", {"symbol": symbol, "quantity": quantity}, protection=protection, state=state)
     target = tick_price(decision["target"], job["tick_size"], True)
-    correct = [o for o in active if o.get("type") == "LIMIT" and o["quantity"] - o["filled_quantity"] == quantity and o.get("price") == target]
-    tag = text_tag({"p": key, "h": haircut})
-    if len(active) == 1 and len(correct) == 1 and correct[0].get("text") == tag:
+    resting = [o for o in active if native is None or o["order_id"] != native["order_id"]]
+    correct = [o for o in resting if o.get("type") == "LIMIT" and o["quantity"] - o["filled_quantity"] == quantity and o.get("price") == target]
+    enforced = float(Decimal(str(decision["highest_enforced_stop"])).quantize(Decimal("0.0001")))
+    tag = text_tag({"p": key, "h": haircut, "s": enforced})
+    if len(resting) == 1 and len(correct) == 1 and correct[0].get("text") == tag:
         return {"action": "PROTECTED", "take_profit_order_id": correct[0]["order_id"],
-                "take_profit_price": correct[0]["price"], "protection": protection}
-    if active:
-        return {**cancel(job, active, "replace target only after terminal cancellation"), "state": state, "protection": protection}
+                "take_profit_price": correct[0]["price"], "native_stop": native, "protection": protection}
+    if resting:
+        return {**cancel(job, resting, "replace target only after terminal cancellation"), "state": state,
+                "native_stop": native, "protection": protection}
     return command(job, "SELL_LIMIT", {"symbol": symbol, "quantity": quantity, "price": target, "text": tag},
-                   reason="establish one resting take-profit", state=state, protection=protection)
+                   reason="establish one resting take-profit", state=state,
+                   native_stop=native, protection=protection)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=("entry", "position", "mode"))
+    parser.add_argument("operation", choices=("entry", "position", "stop", "mode"))
     parser.add_argument("--input", required=True)
     parser.add_argument("--output")
     args = parser.parse_args(argv)
     try:
         with open(args.input, encoding="utf-8") as stream:
             job = json.load(stream, object_pairs_hook=unique_object)
-        result = {"mode": mode(job["now_utc"])} if args.operation == "mode" else {"entry": entry, "position": position}[args.operation](job)
+        result = {"mode": mode(job["now_utc"])} if args.operation == "mode" else {"entry": entry, "position": position, "stop": stop_plan}[args.operation](job)
         text = json.dumps(result, allow_nan=False, separators=(",", ":"))
         if args.output:
             with open(args.output, "w", encoding="utf-8") as stream:
