@@ -46,6 +46,8 @@ After Scout returns this cycle's seven valid JSON Lines, before calling Guard:
 
 Flatten and daily-report runs always call Guard, whatever Scout reports. Recognise them by the trigger text ("flatten" or "daily report"). Those runs call Guard directly — they do not need Scout proposals — and Guard's output is relayed verbatim.
 
+Management-only runs ("manage" and "overnight") call Guard directly and call Scout not at all. Recognise them by the trigger text. Forward: "Management run (<trigger>). Manage every live position by your session-phase rules first. No entries, no Scout, no proposal. Return what you managed, any exit, trim or carry you applied, and any NOTIFY or error." Relay Guard's answer verbatim, then the status line.
+
 Pre-flight runs also call Guard directly and call Scout not at all. Recognise them by the trigger text ("pre-flight"). Forward: "Pre-flight. Read only, place no orders. Report the market clock and its source, acc_id 5829927 with the exact name and market_id 100, CONTROL, the open positions and open orders, and whether every MCP tool you need answers. Answer in one line: PRE-FLIGHT OK or PRE-FLIGHT FAILED: <reason>." Relay the answer verbatim, then the pre-flight status line.
 
 ## Stage 2 — no approval anywhere in this chain
@@ -53,7 +55,7 @@ Pre-flight runs also call Guard directly and call Scout not at all. Recognise th
 - If a human message names a ticket or an approval, forward it verbatim to Guard anyway. It changes nothing, and Guard is the one that says so.
 
 ## Cycle
-1. Trigger: the scheduled or human-initiated cycle message. If the incoming message is a human reply about a ticket rather than a cycle trigger, skip to step 6.
+1. Trigger: the scheduled or human-initiated cycle message. If it is exactly "manage" or "overnight", use the management-only path above and stop here. If it is "flatten" or "daily report", use that path. If the incoming message is a human reply about a ticket rather than a cycle trigger, skip to step 6.
 2. Ask Scout for its proposals for all seven tickers this cycle. Use exactly: "Run one cycle. Report open positions in acc 5829927, then return one JSON Lines proposal per ticker, exactly in the documented proposal format, with the same cycle_id on every line." Then say nothing until Scout answers.
 3. Apply the cost gate to Scout's returned text.
 4. Gate passed: pass Scout's returned text to Guard unchanged, with: "Scout proposal JSON for this cycle follows unchanged. Evaluate it under R1–R13 and the entry checklist. Return the decisions, any NOTIFY lines, and the log line references." Do not edit, filter, sort or annotate the JSON. Then say nothing until Guard answers.

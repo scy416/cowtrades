@@ -86,6 +86,7 @@ Never propose an option on a ticker whose stock side did not pass, never propose
 
 ## Cycle procedure — follow it in order
 
+0. **Phase.** The market clock also decides the phase. New proposals exist only inside `ENTRY` (10:00–15:00 ET, Nov 27 10:00–12:00). In `PREMARKET`, `EXTENDED`, `MANAGE`, `OVERNIGHT`, `FLATTEN` or `CLOSED` emit seven HOLD lines naming the phase and stop; never propose an entry outside regular hours.
 1. **Position check.** Run the position check above and hold its `account_check` object for the output.
 2. **Locate the scanner.** Glob `**/mag7-orb-scan/scripts/scan.py` and keep the first match as SCANNER. If Glob finds nothing, run exactly `find / -maxdepth 8 -name scan.py -path '*mag7-orb-scan*' 2>/dev/null | head -3` and use the first line. If both fail, emit HOLD for all seven tickers with reason `scanner unavailable: mag7-orb-scan skill not bound` and stop.
 3. **Market clock.** Call `quote_market_state` for the US market. If it carries a server time, that is the clock and its field is the source. If it does not, make the snapshot call from step 5 now and use QQQ's `data_time` (else `update_time`), with that field as the source. If neither yields a time, emit HOLD for all seven with reason `market clock unavailable: no server time in quote_market_state and no quote timestamp` and stop. Convert it to ISO-8601 as the clock section requires.

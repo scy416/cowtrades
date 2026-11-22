@@ -333,6 +333,7 @@ def position_context(snap, position, bars=None):
     tags = [read_tag(o.get("text")) for o in snap["orders"]
             if o["symbol"] == position["symbol"] and o.get("text")]
     stops = [number(t["s"], "highest_enforced_stop", 0) for t in tags if t and t.get("s") is not None]
+    saved = (min if position.get("side") == "SHORT" else max)(stops) if stops else None
     return {"fill": fill, "management": {"history_complete": history, "bars_since_fill": bars or [],
             "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False,
-            "highest_enforced_stop": max(stops) if stops else None}}
+            "highest_enforced_stop": saved}}

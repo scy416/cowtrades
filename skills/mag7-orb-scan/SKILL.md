@@ -3,7 +3,7 @@ name: mag7-orb-scan
 description: Deterministic Mag 7 bullish Phase 1 candidate calculations and no-order verification. Compute TREND/SCALP entries, call selection with IV stress, sizing, software exits, reconciliation decisions and exact proposal audits. Use only with explicitly configured candidate agents; this package does not place orders or constitute a production release.
 allowed-tools: Bash, Read, Write
 metadata:
-  version: 3.0.0-candidate
+  version: 3.1.0-candidate
 ---
 
 # Mag 7 Phase 1 candidate
@@ -12,7 +12,7 @@ metadata:
 
 Treat this package as a candidate, not a completed execution system. Do not deploy or trade merely because its tests pass. Production remains on its existing pinned package until the owner-authorized release gates pass. Keep the existing production control and TEST flags unchanged during isolated tests.
 
-Use only Mag 7 long stocks and long calls. Never propose QQQ, SHORT, PUT, spreads, hedges or native stops. `scan.py` and `select_option.py` remain as legacy regression references, not candidate entry points. The supplied adapters never call a network, credential service or durable store. `Runtime` can submit/cancel through an injected broker port, but only the in-memory `ReplayBroker` implements that port here; do not treat it as a production transport.
+Use only Mag 7 long stocks, long calls and the stock SHORT mirror. Never propose QQQ, PUT, spreads or hedges. Native stops are opt-in per instrument (`Runtime(native_stops=True)`) and stay off for an instrument until its paper test passes. `scan.py` and `select_option.py` remain as legacy regression references, not candidate entry points. The supplied adapters never call a network, credential service or durable store. `Runtime` can submit/cancel through an injected broker port, but only the in-memory `ReplayBroker` implements that port here; do not treat it as a production transport.
 
 ## Commands
 
@@ -113,6 +113,18 @@ SCALP call stop is −20%, target +20%, timeout 30 minutes; no TREND ratchet. St
 The broker port requires `snapshot`, `account`, `now`, `quote`, `tick_size`, `max_buy`, `submit`, `cancel` and `position_context`. `snapshot` must supply complete normalized orders/positions, exact account identity, fresh time, NAV, cash and current-ET-day realized/unrealized P&L. `position_context` must identify the first actual fill and its price, with `time_source: broker_fill`, plus complete since-fill bars; creation/update timestamps are not substitutes. Validate source units and fields before populating this contract.
 
 `broker_data.py` normalizes recorded account/quote/candle/empty-history responses and builds captured MCP mutation requests. It deliberately refuses a nonempty book: raw status, position and actual-fill mappings are not implemented. A request object is not a broker-accepted order. Production transport, account-wide serialization, production management-first routing, management schedules through flatten and first-fill Slack delivery remain unbuilt. Do not release based on the replay alone. Runtime daily/floor latches last only within one `Runtime` instance and cannot preserve a recovered breach across new sessions; ordinary files are not persistent state.
+
+## Session phases (Part 3)
+
+`lifecycle.mode(now_utc)` classifies every run: `CLOSED` outside 04:00–20:00 ET, weekends and Nov 26; `PREMARKET` 04:00–09:30; `ENTRY` inside the regular entry window; `MANAGE` between windows; `OVERNIGHT` 15:45–16:00 ET on Mon–Thu except Nov 25; `EXTENDED` 16:00–20:00; `FLATTEN` from 15:45 ET on Wed Nov 25 and any Friday, and from 12:45 ET on Nov 27. Only `ENTRY` admits new proposals; every other open phase manages positions only, and `CLOSED` mutates nothing.
+
+Outside regular hours every submission is LIMIT: an exit prices at `bid × 0.99` (long) or `ask × 1.01` (short), rounded to the tick, and one re-price per cycle is allowed; a second attempt and any non-limit order are refused as EXPECTED without retry. Regular-hours exits are unchanged (option: bid limit then market after two attempts; stock: market).
+
+At `OVERNIGHT` a LONG is kept only when it is in profit, its software stop is at or above the fill price, and the bid is above the fill price; it is trimmed to `max(1, original_qty // 2)` by a bid limit and then protected. Everything else is closed. A SHORT is never held overnight.
+
+`FLATTEN` closes every position and cancels every order, including resting targets, and no phase-dependent override (daily loss, drawdown) may skip it. `risk.interest` charges overnight carry at 6%/yr on short notional and 4.8%/yr on long notional; `Runtime` emits `CARRY` events and subtracts accrued carry from the P&L the entry gate reads. A rich-IV or event flag on a CALL reduces the call to half size and logs `RICH_IV` rather than skipping the entry silently; spread execution remains selection-only.
+
+`tests/run_part3_tests.py` covers the phase table, the overnight trim, extended-hours limit-only exits, SHORT entry/exit, rich-IV logging and carry.
 
 ## Proposal audit
 

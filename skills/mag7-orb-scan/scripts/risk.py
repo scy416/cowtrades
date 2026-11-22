@@ -130,8 +130,8 @@ def size(job):
     gate = account_gate(job)
     if not gate["entries_allowed"]:
         return {"quantity": 0, "gate": gate}
-    if job.get("ticker") not in MAG7 or job.get("instrument") not in ("STOCK", "CALL"):
-        raise RiskError("only Mag7 long stock/call entries")
+    if job.get("ticker") not in MAG7 or job.get("instrument") not in ("STOCK", "CALL", "SHORT"):
+        raise RiskError("only Mag7 stock, call or short entries")
     setup = job.get("setup_family")
     if setup not in ("TREND", "SCALP"):
         raise RiskError("entry setup missing")
@@ -151,6 +151,13 @@ def size(job):
         room = max(0, 25000 - number(job.get("open_pending_premium"), "open_pending_premium", 0))
         unit = entry * 100
         budget = min(allocation, room, cash, name_room)
+    elif job["instrument"] == "SHORT":
+        stop = number(job.get("initial_stop"), "initial_stop", 0.000001)
+        if stop <= entry:
+            raise RiskError("short stop must be above entry")
+        risk_budget = equity * 0.01 * scale
+        unit = entry
+        budget = min(name_room, risk_budget / (stop - entry) * entry)
     else:
         stop = number(job.get("initial_stop"), "initial_stop", 0.000001)
         if stop >= entry:
@@ -174,10 +181,22 @@ def ratchet(entry, high, initial):
     return stop
 
 
+def ratchet_short(entry, low, initial):
+    gain = 1 - low / entry
+    stop = initial
+    if gain >= 0.1 - 1e-12:
+        stop = min(stop, entry)
+    if gain >= 0.2 - 1e-12:
+        stop = min(stop, entry * (1 - (min(gain, 0.3) - 0.05)))
+    if gain >= 0.3 - 1e-12:
+        stop = min(stop, entry * (1 - (gain - 0.07)))
+    return stop
+
+
 def manage(job):
     setup = family(job.get("setup_family"))
     instrument = job.get("instrument")
-    if instrument not in ("STOCK", "CALL"):
+    if instrument not in ("STOCK", "CALL", "SHORT"):
         return {"action": "EXIT", "reason": "legacy or unsupported instrument", "setup_family": setup}
     now = timestamp(job["now_utc"])
     try:
@@ -197,6 +216,14 @@ def manage(job):
         if setup == "TREND" and target_gain > 0.6:
             raise RiskError("base target above 60 percent")
         target = entry * (1 + target_gain)
+    elif instrument == "SHORT":
+        try:
+            initial = number(job.get("setup_stop"), "setup_stop", 0.000001)
+        except RiskError:
+            return {"action": "EXIT", "reason": "setup stop unavailable", "setup_family": setup}
+        if initial <= entry:
+            return {"action": "EXIT", "reason": "invalid reconstructable setup stop", "setup_family": setup}
+        target = entry - (0.75 if setup == "SCALP" else 2) * (initial - entry)
     else:
         try:
             initial = number(job.get("setup_stop"), "setup_stop", 0.000001)
@@ -220,23 +247,37 @@ def manage(job):
             haircut = number(job.get("fill_half_spread"), "fill_half_spread", 0)
         except RiskError:
             return {"action": "EXIT", "reason": "fixed fill-time haircut unavailable", "setup_family": setup}
-        proxy = max([entry] + closes) - haircut
-        stop = ratchet(entry, max(entry, proxy), initial)
-        if boolean(job.get("momentum_fading"), "momentum_fading"):
-            stop = max(stop, bid - entry * 0.03)
-        saved = job.get("highest_enforced_stop")
-        if saved is not None:
-            stop = max(stop, number(saved, "highest_enforced_stop", 0))
-            monotonic = True
+        if instrument == "SHORT":
+            proxy = min([entry] + closes) + haircut
+            stop = ratchet_short(entry, min(entry, proxy), initial)
+            if boolean(job.get("momentum_fading"), "momentum_fading"):
+                stop = min(stop, ask + entry * 0.03)
+            saved = job.get("highest_enforced_stop")
+            if saved is not None:
+                stop = min(stop, number(saved, "highest_enforced_stop", 0))
+                monotonic = True
+        else:
+            proxy = max([entry] + closes) - haircut
+            stop = ratchet(entry, max(entry, proxy), initial)
+            if boolean(job.get("momentum_fading"), "momentum_fading"):
+                stop = max(stop, bid - entry * 0.03)
+            saved = job.get("highest_enforced_stop")
+            if saved is not None:
+                stop = max(stop, number(saved, "highest_enforced_stop", 0))
+                monotonic = True
         if instrument == "CALL" and boolean(job.get("strong_fresh_signal"), "strong_fresh_signal"):
             existing = number(job.get("existing_target", target), "existing_target", 0)
             target = min(entry * (1 + target_gain + 0.2), max(target, existing) + entry * 0.1)
+        elif instrument == "SHORT" and job.get("existing_target") is not None:
+            target = min(target, max(number(job["existing_target"], "existing_target", 0),
+                                     entry * (1 - target_gain - 0.2)))
         elif job.get("existing_target") is not None:
             target = max(target, min(number(job["existing_target"], "existing_target", 0),
                                     entry * (1 + target_gain + 0.2) if instrument == "CALL" else target))
-    if bid <= stop:
+    mark = ask if instrument == "SHORT" else bid
+    if mark >= stop if instrument == "SHORT" else mark <= stop:
         action, reason = "EXIT", "software stop breached"
-    elif bid >= target:
+    elif mark <= target if instrument == "SHORT" else mark >= target:
         action, reason = "EXIT", "take-profit reached; reconcile resting target first"
     elif setup == "SCALP" and (now - filled).total_seconds() >= 1800:
         action, reason = "EXIT", "30-minute scalp deadline"
@@ -383,3 +424,29 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+CARRY_RATE = {"SHORT": 0.06, "LONG": 0.048}
+
+
+def interest(positions, orders, now):
+    """Accrued overnight carry: 6%/yr on short notional, 4.8%/yr on long."""
+    index = {o.get("order_id"): o for o in orders}
+    total = 0.0
+    rows = []
+    for p in positions:
+        if not p.get("quantity"):
+            continue
+        entry = index.get(p.get("entry_order_id")) or {}
+        fill = entry.get("fill_time")
+        if not fill:
+            continue
+        hours = max(0.0, (timestamp(now) - timestamp(fill)).total_seconds() / 3600.0)
+        rate = CARRY_RATE["SHORT" if p.get("side") == "SHORT" else "LONG"]
+        charge = round(p["cost_basis"] * rate * hours / 8760.0, 2)
+        if charge <= 0:
+            continue
+        total += charge
+        rows.append({"symbol": p["symbol"], "side": p["side"], "hours": round(hours, 2),
+                     "rate": rate, "charge": charge})
+    return round(total, 2), rows

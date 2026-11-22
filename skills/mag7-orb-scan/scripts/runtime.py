@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from lifecycle import ACTIVE, TERMINAL, entry, identity, mode, position, read_tag, regular_session, stop_plan, text_tag
 from phase1 import audit, tick_price
-from risk import RiskError, account_gate, count, fresh_quote, number, timestamp, unique_object
+from risk import RiskError, account_gate, count, fresh_quote, interest, number, timestamp, unique_object
 from scan import MAG7, to_et
 
 
@@ -31,6 +31,8 @@ class Runtime:
         self.daily_latch = False
         self.clock = None
         self.skew_seconds = None
+        self.priced = set()
+        self.carry = 0.0
 
     def now(self):
         return self.clock or self.broker.now()
@@ -78,8 +80,9 @@ class Runtime:
             raise BrokerError("uncertain mutation; reconcile manually before further orders", uncertain=True)
         identity({"account": self.broker.account()})
         if operation == "submit" and not regular_session(self.now()):
-            self.event("EXPECTED", reason="market closed; submission skipped without retry")
-            raise BrokerError("market closed; submission skipped without retry", "EXPECTED")
+            if mode(self.now()) == "CLOSED" or fields.get("order_type") != "LIMIT":
+                self.event("EXPECTED", reason="market closed; submission skipped without retry")
+                raise BrokerError("market closed; submission skipped without retry", "EXPECTED")
         if self.no_orders:
             self.event("SUPPRESSED", operation=operation, fields=fields)
             return None
@@ -138,6 +141,7 @@ class Runtime:
         snap = self.snapshot()
         if not self.cancel_confirm([o["order_id"] for o in self.active(snap, symbol)]):
             return False
+        regular = regular_session(self.now())
         for attempt in range(3):
             snap = self.snapshot()
             p = self.holding(snap, symbol)
@@ -148,12 +152,20 @@ class Runtime:
                 self.event("ERROR", symbol=symbol, reason="new working order appeared during exit")
                 return False
             option = p["instrument"] in ("CALL", "PUT")
-            order_type = "LIMIT" if option and not emergency and attempt < 2 else "MARKET"
+            order_type = "LIMIT" if not regular or (option and not emergency and attempt < 2) else "MARKET"
             price = None
             if order_type == "LIMIT":
                 quote = self.broker.quote(symbol)
                 bid, ask = fresh_quote(quote, self.now())
-                price = tick_price(bid, self.broker.tick_size(symbol), False)
+                tick = self.broker.tick_size(symbol)
+                if regular:
+                    price = tick_price(bid, tick, False) if p["side"] == "LONG" else tick_price(ask, tick, True)
+                else:
+                    if symbol in self.priced:
+                        self.event("EXPECTED", symbol=symbol, reason="one extended-hours re-price per cycle already used")
+                        return False
+                    self.priced.add(symbol)
+                    price = tick_price(bid * 0.99, tick, False) if p["side"] == "LONG" else tick_price(ask * 1.01, tick, True)
             fields = {"symbol": symbol, "side": "SELL" if p["side"] == "LONG" else "BUY",
                       "order_type": order_type, "quantity": p["quantity"], "price": price,
                       "text": text_tag({"x": symbol, "n": attempt + 1})}
@@ -187,7 +199,7 @@ class Runtime:
             p = self.holding(snap, symbol)
             if not p:
                 return True
-            if self.floor_latch or mode(self.now()) == "FLATTEN" or p["side"] == "SHORT" or p["instrument"] == "PUT":
+            if self.floor_latch or mode(self.now()) == "FLATTEN" or p["instrument"] == "PUT":
                 return self.exit_position(symbol)
             try:
                 plan = position(self.position_job(snap, p, first_fill))
@@ -218,10 +230,11 @@ class Runtime:
                 if not self.cancel_confirm(plan["fields"]["order_ids"]):
                     return False
                 continue
-            if plan["action"] == "SELL_LIMIT":
+            if plan["action"] in ("SELL_LIMIT", "BUY_LIMIT"):
                 f = plan["fields"]
+                exit_side = "SELL" if p["side"] == "LONG" else "BUY"
                 try:
-                    oid = self.mutate("submit", symbol=symbol, side="SELL", order_type="LIMIT",
+                    oid = self.mutate("submit", symbol=symbol, side=exit_side, order_type="LIMIT",
                                       quantity=f["quantity"], price=f["price"], text=f["text"])
                     if self.no_orders:
                         return False
@@ -242,7 +255,7 @@ class Runtime:
         return self.exit_position(symbol, emergency=True)
 
     def maintain_stop(self, symbol, protection):
-        if not self.native_stops or self.no_orders:
+        if not self.native_stops or self.no_orders or not regular_session(self.now()):
             return True
         desired = protection.get("stop")
         if desired is None or protection.get("action") not in ("HOLD", None):
@@ -282,14 +295,63 @@ class Runtime:
         self.event("STOP_SET", symbol=symbol, order_id=oid, price=fields["price"], reason=step.get("reason"))
         return True
 
+    def hold_overnight(self, symbol, snap):
+        p = self.holding(snap, symbol)
+        if p is None:
+            return True
+        if p["side"] != "LONG":
+            self.event("OVERNIGHT", symbol=symbol, reason="short is never held overnight")
+            return self.exit_position(symbol)
+        original = next((o["quantity"] for o in snap["orders"] if o["order_id"] == p.get("entry_order_id")), None)
+        if original is None:
+            self.event("OVERNIGHT", symbol=symbol, reason="original entry quantity unavailable")
+            return self.exit_position(symbol)
+        try:
+            bid, _ = fresh_quote(self.broker.quote(symbol), self.now())
+            plan = position(self.position_job(snap, p))
+        except (RiskError, KeyError, ValueError, BrokerError) as error:
+            self.event("OVERNIGHT", symbol=symbol, reason=f"protection unavailable ({error})")
+            return self.exit_position(symbol)
+        protection = plan.get("protection") or {}
+        keep = (protection.get("action") == "HOLD" and protection.get("stop") is not None
+                and number(protection["stop"], "stop", 0) >= p["fill_price"] and bid > p["fill_price"])
+        keep_quantity = max(1, original // 2)
+        trim = max(0, p["quantity"] - min(p["quantity"], keep_quantity))
+        if not keep:
+            self.event("OVERNIGHT", symbol=symbol, reason="not in profit at breakeven or better")
+            return self.exit_position(symbol)
+        if trim:
+            tick = self.broker.tick_size(symbol)
+            price = tick_price(bid, tick, False)
+            oid = self.mutate("submit", symbol=symbol, side="SELL", order_type="LIMIT", quantity=trim,
+                              price=price, text=text_tag({"o": symbol[:14]}))
+            if self.no_orders:
+                return False
+            order, after = self.poll_order(oid)
+            if order["state"] in ACTIVE and not self.cancel_confirm([oid]):
+                return False
+            snap = self.snapshot()
+            if self.holding(snap, symbol) is None:
+                self.event("EXIT", symbol=symbol, order_id=oid, reason="overnight trim closed the position")
+                return True
+            self.event("OVERNIGHT_TRIM", symbol=symbol, order_id=oid, trimmed=trim)
+        ok = self.protect(symbol)
+        self.event("OVERNIGHT_HOLD", symbol=symbol, quantity=self.holding(self.snapshot(), symbol)["quantity"]
+                   if self.holding(self.snapshot(), symbol) else 0,
+                   stop=protection.get("stop"), target=protection.get("target"), success=ok)
+        return ok
+
     def management(self, flatten=False):
         snap = self.snapshot()
-        if not regular_session(self.now()):
+        phase = mode(self.now())
+        if phase == "CLOSED":
             flat = not snap["positions"] and not self.active(snap)
             self.event("EXPECTED", reason="market closed; preserve resting protection, no mutation or retry")
             self.event("MANAGEMENT_COMPLETE", success=flat, positions=len(snap["positions"]), flatten=flatten)
             return flat
-        flatten = flatten or self.floor_latch or mode(self.now()) == "FLATTEN"
+        self.priced = set()
+        self.carry = 0.0
+        flatten = flatten or self.floor_latch or phase == "FLATTEN"
         if flatten and not self.cancel_confirm([o["order_id"] for o in self.active(snap)]):
             return False
         success = True
@@ -306,7 +368,12 @@ class Runtime:
             if not p["quantity"]:
                 continue
             try:
-                ok = self.exit_position(p["symbol"]) if flatten else self.protect(p["symbol"])
+                if flatten:
+                    ok = self.exit_position(p["symbol"])
+                elif phase == "OVERNIGHT":
+                    ok = self.hold_overnight(p["symbol"], self.snapshot())
+                else:
+                    ok = self.protect(p["symbol"])
             except (BrokerError, RiskError, KeyError, ValueError) as error:
                 category = getattr(error, "category", "LOGIC")
                 self.event("EXPECTED" if category == "EXPECTED" else "ERROR", symbol=p["symbol"], reason=str(error), category=category)
@@ -322,14 +389,19 @@ class Runtime:
                 self.event("EXPECTED" if error.category == "EXPECTED" else "ERROR",
                            category=error.category, reason=str(error), operation="cancel")
                 success = False
-        self.event("MANAGEMENT_COMPLETE", success=success, positions=len(snap["positions"]), flatten=flatten)
+        self.carry, charges = interest(snap["positions"], snap["orders"], self.now())
+        for row in charges:
+            self.event("CARRY", **row)
+        self.event("MANAGEMENT_COMPLETE", success=success, positions=len(snap["positions"]), flatten=flatten,
+                   carry=self.carry)
         return success
 
     def gate(self, snap):
         active = self.active(snap)
-        pending = {o["symbol"] for o in active if o["side"] == "BUY" and not self.holding(snap, o["symbol"])}
+        pending = {o["symbol"] for o in active if not self.holding(snap, o["symbol"])}
+        realised = snap.get("today_realized")
         data = {"now_utc": snap["now_utc"], "net_assets": snap["net_assets"],
-                "today_realized": snap.get("today_realized"), "unrealized": snap.get("unrealized"),
+                "today_realized": None if realised is None else round(realised - self.carry, 2), "unrealized": snap.get("unrealized"),
                 "orders_today": len(snap["orders"]), "position_count": len([p for p in snap["positions"] if p["quantity"]]),
                 "pending_entry_count": len(pending), "kill": snap.get("kill", False)}
         gate = account_gate(data)
@@ -343,7 +415,7 @@ class Runtime:
         if not gate["entries_allowed"]:
             return None
         ticker = row["ticker"]
-        instrument = "CALL" if row["side"] == "CALL" else "STOCK"
+        instrument = "CALL" if row["side"] == "CALL" else "SHORT" if row["side"] == "SHORT" else "STOCK"
         option = row.get("option") or {}
         price = option["limit"] if instrument == "CALL" else row["limit_price"]
         positions = [p for p in snap["positions"] if p["quantity"]]
@@ -362,7 +434,9 @@ class Runtime:
                 premium += amount
             if o["underlying"] == ticker:
                 name += amount
-        entered = any(o["side"] == "BUY" and o["filled_quantity"] > 0 and o["underlying"] == ticker for o in snap["orders"])
+        entry_side = "SELL" if instrument == "SHORT" else "BUY"
+        entered = any(o["side"] == entry_side and o["type"] == "LIMIT" and o["filled_quantity"] > 0
+                      and o["underlying"] == ticker for o in snap["orders"])
         return {**data, "ticker": ticker, "instrument": instrument, "setup_family": row["setup_family"],
                 "entry": price, "initial_stop": row.get("stop_price"), "entries_today": int(entered),
                 "cash_available": max(0, number(snap["cash_available"], "cash available", 0) - reserved_cash),
@@ -371,7 +445,7 @@ class Runtime:
                 "iv_rich_or_event": option.get("iv_rich_or_event", False)}
 
     def enter(self, row):
-        if row["side"] not in ("BUY", "CALL") or row["ticker"] not in MAG7:
+        if row["side"] not in ("BUY", "CALL", "SHORT") or row["ticker"] not in MAG7:
             raise RiskError("invalid directional entry")
         snap = self.snapshot()
         sizing = self.sizing(row, snap)
@@ -387,12 +461,14 @@ class Runtime:
                "max_cash_buy_quantity": self.broker.max_buy(symbol, sizing["entry"]),
                "base_target_gain": (row.get("option") or {}).get("base_target_gain", 0.2)}
         plan = entry(job)
-        if plan["action"] != "BUY_LIMIT":
+        if plan["action"] not in ("BUY_LIMIT", "SELL_LIMIT"):
             self.event("HOLD", ticker=row["ticker"], plan=plan)
             return
+        if sizing.get("iv_rich_or_event") and row["side"] == "CALL":
+            self.event("RICH_IV", symbol=symbol, reason="rich IV → reduced call")
         f = plan["fields"]
-        oid = self.mutate("submit", symbol=symbol, side="BUY", order_type="LIMIT",
-                          quantity=f["quantity"], price=f["price"], text=f["text"])
+        oid = self.mutate("submit", symbol=symbol, side="SELL" if plan["action"] == "SELL_LIMIT" else "BUY",
+                          order_type="LIMIT", quantity=f["quantity"], price=f["price"], text=f["text"])
         if self.no_orders:
             return
         order, snap = self.poll_order(oid)
@@ -447,4 +523,5 @@ class Runtime:
                         for e in self.events)
         return {"events": copy.deepcopy(self.events), "quiet": not not_quiet,
                 "uncertain_submission": self.uncertain, "floor_latched_this_session": self.floor_latch,
-                "daily_loss_latched_this_session": self.daily_latch, "no_orders": self.no_orders}
+                "daily_loss_latched_this_session": self.daily_latch, "no_orders": self.no_orders,
+                "carry": self.carry}

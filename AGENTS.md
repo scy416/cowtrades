@@ -1,6 +1,6 @@
 # AGENTS.md — Scout & Guard (Mag 7 paper-trading agents)
 
-Snapshot: **2026-11-22 11:05 SGT / 2026-11-21 22:05 ET — Phase 1 NOT LIVE (weekend Parts 1–2 done; production unchanged at Scout v12 / Guard v12 / Coordinator v9).** The highest enforced stop is now persisted in the resting take-profit remark (`{"p","h","s"}`) and re-placed whenever the ratchet raises it, so a restart recovers it; a native broker stop plan (place / confirm-cancel / replace, one stop, software ladder as backup) exists behind `Runtime(native_stops=False)`, and a deterministic bull call debit-spread selector refuses anything but rich IV and orders the long leg first on open and the short leg first on close. Stop order-type codes 4/5 and pair execution are unverified until Monday's acc-5829927 test, which is why both features stay off. Python 369 + dashboard 72 pass; no orders, no broker mutation, no production change. Parts 3 (schedules) outstanding. See Version 26 and `docs/PRD.md`.
+Snapshot: **2026-11-22 — Part 3 code complete, NOT LIVE; production unchanged at Scout v12 / Guard v12 / Coordinator v9.** Session phases (`CLOSED`, `PREMARKET`, `ENTRY`, `MANAGE`, `OVERNIGHT`, `EXTENDED`, `FLATTEN`) gate entries to regular hours, extended-hours orders are limit-only with one re-price per cycle, Mon–Thu 15:45 ET decides overnight holds (in profit, stop ≥ entry, trimmed to half; shorts and options never carried), Wed/Fri 15:45 and Nov 27 12:45 are hard flattens, the stock SHORT mirror is functional end to end, rich IV reduces the call and logs `RICH_IV`, and overnight carry (6%/yr short, 4.8%/yr long) is charged to the P&L the gate reads. Python 350 + dashboard 73 pass; no orders, no broker mutation. **Schedules for extended-hours and the overnight split were refused by the platform classifier** and remain uncreated; template/pin updates wait for Monday's cutover. See Version 27.
 Source of truth: `PRD — Scout & Guard Mag 7 Trading Agents.md` (Nov 18, 2026).
 Rule: save both prompts here with a timestamp before every change. Pin skill versions on the trading agent (Guard).
 
@@ -10,6 +10,39 @@ Rule: save both prompts here with a timestamp before every change. Pin skill ver
 - **Do not create or restore env example files.** There is no `.env.example` in this repo and none may be added. The required variable names are documented in `README.md` → Setup, with a one-line description each and no values.
 - **Do not rewrite the owner's `.env`.** It is written `KEY=value` by hand. Loaders must tolerate surrounding spaces and quotes, but the file itself is the owner's to edit.
 - Past incident: on 2026-11-19 a PAT was echoed into a terminal by a `sed` mask that stopped at the first space, and a second PAT was exposed while probing hosts. The owner revoked both; from then on the rule above is absolute.
+
+---
+
+## Version 27 — 2026-11-22: Part 3 runtime, phases and sessions, NOT LIVE
+
+Part 3 of the weekend build. **No production template, pin or schedule changed in the build window.** All behaviour below is exercised only by the local replay broker and the unit suites.
+
+### Phase machine — `lifecycle.mode(now_utc)`
+`CLOSED` outside 04:00–20:00 ET, weekends and Nov 26; `PREMARKET` 04:00–09:30; `ENTRY` in the entry window; `MANAGE` between windows; `OVERNIGHT` 15:45–16:00 ET Mon–Thu except Nov 25; `EXTENDED` 16:00–20:00; `FLATTEN` from 15:45 ET on Wed Nov 25 and any Friday, and 12:45 ET on Nov 27. Only `ENTRY` admits new proposals; `CLOSED` mutates nothing and preserves resting protection.
+
+### Execution changes — `runtime.py`
+- Extended hours: every submission is LIMIT (long exit `bid × 0.99`, short cover `ask × 1.01`, tick-rounded); one re-price per symbol per cycle, a second attempt and any non-limit submit are EXPECTED without retry; regular-hours exits unchanged.
+- `hold_overnight()`: keeps a LONG only when in profit with the software stop at or above the fill; trims to `max(1, original // 2)` by a bid limit, confirms, then re-protects. Everything else is closed; a SHORT is never held.
+- `management()` runs `exit_position` on FLATTEN (cancel-confirm first), `hold_overnight` on OVERNIGHT, `protect` otherwise.
+- `interest()` in `risk.py`: 6%/yr on short notional, 4.8%/yr on long, accrued from the actual fill time; `CARRY` events and `result()["carry"]`, subtracted from the P&L the entry gate reads.
+
+### SHORT mirror — items 9
+`risk.size`, `ratchet_short`, `manage` and `lifecycle.entry/position` now support a stock SHORT end to end: sell-limit entry with a chase guard, mirrored stop/target maths, saved-stop recovery via `min`, cover at market on the stop. `ReplayBroker` fills shorts on SELL and covers on BUY with short cash/P&L. Shorts remain at stock risk limits and are never overnight.
+
+### Rich IV — item 6
+Sizing already halves a rich-IV call; `Runtime.enter()` now emits `RICH_IV` ("rich IV → reduced call") so the reduction is visible rather than silent. Spread selection stays selection-only and is not wired to execution.
+
+### Dashboard — item 8
+`state.open_now[].overnight` (position opened on an earlier ET day) and `round_trips[].extended` (exit outside 10:00–15:30 ET of a regular day) added; `app.js` shows the "Session" column and "— extended hours" on the exit. Also fixed a real parser fault found by the new test: a resting cover line ("... order 3412527 BUY 72 @ 337.50") was parsed as a position.
+
+### Tests
+Python **350** (`scan 66, option 39, phase1 60, risk 64, lifecycle 43, runtime 38, broker_data 23, part3 11, replay 6`), dashboard **73**; all pass locally. Part 3 suite covers the phase table, overnight trim/close/short cases, a limit-only extended-hours exit with the re-price refusal, SHORT entry and cover, `RICH_IV`, carry accrual by side and the carry-adjusted gate P&L.
+
+### Blocked — schedules
+Creating the extended-hours cycle schedules and updating the flatten cron (`45 15 * * 1-5` → `45 15 * * 3,5`) plus a Mon/Tue/Thu 15:45 overnight-decision schedule were refused by the auto-mode classifier ("standing rule in a connected service"). Not retried. The owner's authorisation stands, but the platform needs the request re-issued in a session where the specific schedule and sink are named. Pending until then: `manage`/`overnight` triggers have no schedule, so overnight holds would only be decided by any other run that happens at 15:45 ET.
+
+### Prompt files prepared, not pushed
+`agents/scout/system-prompt.md` (phase step 0), `agents/guard/system-prompt.md` (Session phases, extended-hours limit-only, overnight decision, hard flattens, rich IV, native stops off, carry) and `agents/coordinator/system-prompt.md` (`manage`/`overnight` management-only path) are updated in the repo. Production templates keep their current text until Monday's cutover.
 
 ---
 

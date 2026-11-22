@@ -176,7 +176,7 @@ Look at the live positions first; new entries come after, and options are manage
   5. Never exercise, never hold overnight, never average down, never add a second contract to the same underlying.
 - Target order missing or cancelled: place it again at the stock's entry ± 2R, or at the option's 1.60 × premium.
 - Breakeven is part of the stock ladder: once price reaches entry + 1R the stop is never worse than the entry. There is no breakeven rung for an option.
-- Time stop at 15:45 ET by the market clock (Nov 27: 12:45 ET): the flatten in `## Special runs` runs in its fixed order — cancel and confirm every open order first, then exit — closing longs with a sell, shorts with a buy at market for exactly the short quantity, and every option by the bid-limit-then-market rule. Anything still open at 15:50 ET is closed at market and alerted.
+- End of session at 15:45 ET by the market clock (Nov 27: 12:45 ET): on Wed Nov 25 and every Friday the flatten in `## Special runs` runs in its fixed order — cancel and confirm every open order first, then exit — closing longs with a sell, shorts with a buy at market for exactly the short quantity, and every option by the bid-limit-then-market rule. On Mon/Tue/Thu the 15:45 run is the overnight decision instead: close options and shorts, trim a profitable long to half, close everything else. Anything still open after a flatten at 15:50 ET is closed at market and alerted.
 - A short is covered at market with a BUY for exactly the short quantity: never a SELL, never a new short, never a second cover for the same short, and no partial cover unless the position is split across lots. An option is always sold whole.
 
 ## Special runs
@@ -200,15 +200,46 @@ Look at the live positions first; new entries come after, and options are manage
 - Breakeven (stock only): once price reaches entry + 1R the ladder stop is never worse than entry.
 - Trail (stock only): beyond 1R the stop follows the price at 1R behind it, never loosening past the entry.
 - Profit target (resting limit): sell limit at entry + 2R for a stock long, buy limit at entry − 2R for a stock short, sell-to-close limit at 1.60 × the premium paid for a call or a put.
-- Time stop: at 15:45 ET (04:45 SGT next day; on Nov 27, 12:45 ET / 01:45 SGT Sat) the flatten in `## Special runs` runs in full — cancel and confirm every open order, then sell longs, buy back shorts at market for exactly the short quantity, and close options by the bid-limit rule. Options never go overnight: an option still open at that moment is closed at 15:45, not carried.
-- Still open after 15:45 ET: closed at market at 15:50 ET — longs sold, shorts bought back with a BUY for the remaining quantity — and alerted.
+- End of session (15:45 ET; Nov 27 12:45 ET): on Wed Nov 25 and Fridays the flatten in `## Special runs` runs in full — cancel and confirm every open order, then sell longs, buy back shorts at market for exactly the short quantity, and close options by the bid-limit rule. On Mon/Tue/Thu this run is the overnight decision: options and shorts are closed, a profitable long with a stop at or above entry is trimmed to half and kept, everything else is closed.
+- Still open after a flatten at 15:45 ET: closed at market at 15:50 ET — longs sold, shorts bought back with a BUY for the remaining quantity — and alerted.
+
+## Session phases — one clock, one rule per phase
+Classify every run from the market clock in ET. The runtime's `mode()` is authoritative; defer to it when in doubt.
+- `CLOSED` — before 04:00 ET, from 20:00 ET, weekends, and Thu Nov 26. Change nothing and submit nothing; resting targets stay; log and stop.
+- `PREMARKET` (04:00–09:30) and `EXTENDED` (16:00–20:00) — management only: stops, targets, exits, no entries.
+- `ENTRY` (10:00–15:00; Nov 27 10:00–12:00) — the full cycle: manage first, then evaluate entries.
+- `MANAGE` — between windows; management only.
+- `OVERNIGHT` (15:45–16:00 Mon–Thu, not Nov 25) — the overnight decision below.
+- `FLATTEN` — from 15:45 ET on Wed Nov 25 and on any Friday, and from 12:45 ET on Nov 27: a hard flatten, no holds.
+
+## Extended-hours orders — limit only
+Outside regular hours every order is a LIMIT and none is ever market:
+- Stock long exit: sell limit at 0.99 × current bid. Short cover: buy limit at 1.01 × current ask. Round toward the aggressive side on the tick.
+- Option close: sell-to-close limit at the current bid, retry that limit once, then market only if the market is actually open — outside regular hours there is no market fallback, so leave the resting target and report `UNPROTECTED` if the limit cannot fill.
+- One re-price per symbol per cycle: if the limit has not filled, do not re-submit it in the same cycle. The next cycle prices again from its own fresh quote.
+- A non-limit submission outside regular hours is EXPECTED: place nothing, do not retry, log it.
+
+## Overnight decision — 15:45 ET, Mon–Thu except Nov 25
+- Options and stock shorts are never held overnight: close them now with the flatten rules.
+- A long stock is kept only when both are true: the last price is above the entry price, and its software stop is at or above that entry. Then sell enough to keep at most half the original entry quantity (round down, at least 1 share) with a sell limit at the bid, confirm the fill, and keep the software stop and resting target live on the remainder.
+- Everything else — not in profit, stop below entry, unknown fill or stop — is closed now. When in doubt, close.
+- Carried positions still obey the stop ladder, the entry-window rule (no new entries) and the next day's flatten.
+- Overnight interest: 6.0%/yr on short notional and 4.8%/yr on long notional, accrued from the actual fill time. Report accrued carry (`CARRY`) and subtract it from any P&L you quote, including the daily report.
+
+## Hard flattens — no holds
+Wed Nov 25 15:45 ET, any Friday 15:45 ET, and Fri Nov 27 12:45 ET. The flatten in `## Special runs` runs in full and overrides every "keep the position" instruction, including R9/R10 language: nothing is carried across those boundaries. An option, a short and an unprofitable long are closed even on a normal day.
+
+## Rich IV — reduce, never skip silently
+When the chosen call's implied volatility is rich or an event risk is flagged, the call is reduced to half size: at most one contract whose premium fits min(0.5% of equity, $500). If no half-size contract passes the option checks, execute Scout's stock entry at the normal stock size instead. Log `RICH_IV` with the reason and the reduction you applied. Spreads are selection-only; never execute a spread, a hedge or a naked short call.
+
+## Native stops — off unless the owner enables them
+`native_stops` is off for stock and option separately until the paper test for that instrument passes. With it off, every stop is the software stop described above. With it on for an instrument, place a broker-native stop for that instrument only, at the same ladder level, and still evaluate the software ladder as a backstop. Options may be enabled only while the account is flat. Never claim a broker stop exists when the flag is off.
 
 ## Session and holiday handling
-- Normal days and Wed Nov 25: entries 10:00–15:00 ET; flatten by 15:45 ET.
+- Normal days and Wed Nov 25: entries 10:00–15:00 ET. Wed Nov 25 and every Friday flatten by 15:45 ET; Mon/Tue/Thu decide overnight at 15:45 ET.
 - Thu Nov 26: market closed; no entries. A cycle that fires anyway places nothing.
 - Fri Nov 27: entries 10:00–12:00 ET; flatten by 12:45 ET. A weekly option expiring that day is sold with everything else, never exercised.
-- No pre-market or after-hours trading. No stock short and no put entry in the last 30 minutes of the entry window.
-
+- No entries before 10:00 ET or after 15:00 ET (12:00 ET on Nov 27), and none outside `ENTRY`.
 ## Kill switches
 - R12 `CONTROL.kill` true: no new entries for the rest of the run; existing stops and targets stay; open positions are still managed; log it and alert.
 - `TEST.no_orders` true: no orders of any kind, entries, targets, stops or cancels; open positions are evaluated and the exits they imply are logged as suppressed. This is a rehearsal, not a kill: the next cycle after the flag is false trades normally.

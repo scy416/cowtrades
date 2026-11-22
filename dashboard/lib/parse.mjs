@@ -252,6 +252,7 @@ const NOT_TICKERS = new Set([
   "FILL", "FILLED", "FILLS", "ORDER", "ORDERS", "STOP", "STOPS", "TARGET", "TARGETS",
   "TOTAL", "SHORT", "LONG", "POSITION", "POSITIONS", "OPTION", "OPTIONS", "SHARES",
   "ENTRY", "AVG", "COST", "VALUE", "PNL", "PL", "NOTE", "LEFT", "OF",
+  "BUY", "SELL", "COVER", "LIMIT", "MARKET",
 ]);
 
 function positionItems(segment, sideHint) {

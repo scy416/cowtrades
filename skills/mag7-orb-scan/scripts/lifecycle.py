@@ -17,12 +17,21 @@ TERMINAL = {"FILLED", "CANCELLED", "REJECTED", "EXPIRED"}
 
 def mode(now):
     local = to_et(timestamp(now))
-    if local.weekday() >= 5 or local.date().isoformat() == "2026-11-26":
+    day = local.date().isoformat()
+    if local.weekday() >= 5 or day == "2026-11-26":
         return "CLOSED"
-    cutoff = 12 if local.date().isoformat() == "2026-11-27" else 15
     minute = local.hour * 60 + local.minute
-    if minute >= cutoff * 60 + 45:
-        return "FLATTEN"
+    if minute < 4 * 60 or minute >= 20 * 60:
+        return "CLOSED"
+    if day == "2026-11-27" or day == "2026-11-25" or local.weekday() == 4:
+        if minute >= (12 * 60 + 45 if day == "2026-11-27" else 15 * 60 + 45):
+            return "FLATTEN"
+    elif 15 * 60 + 45 <= minute < 16 * 60:
+        return "OVERNIGHT"
+    if minute < 9 * 60 + 30:
+        return "PREMARKET"
+    if minute >= 16 * 60:
+        return "EXTENDED"
     if window(now):
         return "ENTRY"
     return "MANAGE"
@@ -164,7 +173,8 @@ def entry(job):
         return {"action": "HOLD", "reason": "pending order for underlying"}
     sizing = dict(job["sizing"], now_utc=job["now_utc"])
     result = size(sizing)
-    quantity = min(result["quantity"], count(job.get("max_cash_buy_quantity"), "broker cash-only quantity"))
+    cap = 10 ** 9 if instrument == "SHORT" else count(job.get("max_cash_buy_quantity"), "broker cash-only quantity")
+    quantity = min(result["quantity"], cap)
     if quantity < 1:
         return {"action": "HOLD", "reason": result.get("reason", "risk or broker quantity cap"), "sizing": result}
     bid, ask = fresh_quote(job["quote"], job["now_utc"])
@@ -174,16 +184,19 @@ def entry(job):
         raise RiskError("entry price is not tick aligned")
     if limit > ask * 1.0005 + tick:
         raise RiskError("entry moved beyond checked quote")
+    if instrument == "SHORT" and limit < bid * 0.9995 - tick:
+        raise RiskError("entry moved beyond checked quote")
     key = hashlib.sha256((job["cycle_id"] + symbol).encode()).hexdigest()[:16]
     tag = {"e": key, "f": "T" if sizing["setup_family"] == "TREND" else "S"}
-    if instrument == "STOCK":
+    if instrument in ("STOCK", "SHORT"):
         tag["s"] = number(sizing["initial_stop"], "initial_stop", 0.000001)
     else:
         tag["g"] = number(job["base_target_gain"], "base_target_gain", 0.2)
     text = text_tag(tag)
     if any(o.get("text") == text for o in observed):
         return {"action": "HOLD", "reason": "entry intent already submitted"}
-    return command(job, "BUY_LIMIT", {"symbol": symbol, "quantity": quantity, "price": limit, "text": text}, sizing=result)
+    return command(job, "SELL_LIMIT" if instrument == "SHORT" else "BUY_LIMIT",
+                   {"symbol": symbol, "quantity": quantity, "price": limit, "text": text}, sizing=result)
 
 
 def position(job):
@@ -197,23 +210,20 @@ def position(job):
         raise RiskError("live position side unavailable")
     if boolean(job.get("submit_unknown", False), "submit_unknown"):
         return {"action": "RECONCILE", "reason": "uncertain submission; no retry"}
+    entry_side, exit_side = ("SELL", "BUY") if side == "SHORT" else ("BUY", "SELL")
     if quantity == 0:
         return cancel(job, active, "flat position; cancel remaining orders") if active else {"action": "FLAT"}
-    if side == "SHORT":
-        if active:
-            return cancel(job, active, "cancel working orders before closing legacy short")
-        return command(job, "BUY_MARKET", {"symbol": symbol, "quantity": quantity}, reason="close legacy short; never open a bearish entry")
-    pending_buys = [o for o in active if o.get("side") == "BUY"]
-    if pending_buys:
-        return cancel(job, pending_buys, "cancel entry remainder before protecting confirmed fill")
-    if any(o.get("side") != "SELL" for o in active):
+    pending_entries = [o for o in active if o.get("side") == entry_side]
+    if pending_entries:
+        return cancel(job, pending_entries, "cancel entry remainder before protecting confirmed fill")
+    if any(o.get("side") != exit_side for o in active):
         raise RiskError("unknown active order side")
     native = native_stop(active, side)
     flatten = boolean(job.get("flatten", False), "flatten") or mode(job["now_utc"]) == "FLATTEN"
     try:
         fill = job["fill"]
         key = order_key(fill["order_id"])
-        matching = [o for o in observed if o["order_id"] == fill["order_id"] and o.get("symbol") == symbol and o.get("side") == "BUY"]
+        matching = [o for o in observed if o["order_id"] == fill["order_id"] and o.get("symbol") == symbol and o.get("side") == entry_side]
         if len(matching) != 1 or matching[0]["filled_quantity"] < quantity:
             raise RiskError("entry fill does not cover live position")
         if fill.get("time_source") not in ("broker_fill", "broker_order_update"):
@@ -239,7 +249,7 @@ def position(job):
             haircut = float((Decimal(str(ask)) - Decimal(str(bid))) / 2)
             haircut_source = "current spread approximation"
         data = dict(job["management"], now_utc=job["now_utc"], fill_time=fill["time"], fill_price=fill["price"],
-                    instrument=job["instrument"], quote=job["quote"], setup_family=family,
+                    instrument="SHORT" if side == "SHORT" else job["instrument"], quote=job["quote"], setup_family=family,
                     setup_stop=entry_tag.get("s"), base_target_gain=entry_tag.get("g"),
                     fill_half_spread=haircut)
         decision = manage(data)
@@ -266,10 +276,11 @@ def position(job):
                 return command(job, "SELL_LIMIT", {"symbol": symbol, "quantity": quantity, "price": price,
                                "text": text_tag({"x": flatten_key, "n": attempts + 1})},
                                reason="exit bid limit; confirm/cancel before retry", protection=protection, state=state)
-        return command(job, "SELL_MARKET", {"symbol": symbol, "quantity": quantity}, protection=protection, state=state)
-    target = tick_price(decision["target"], job["tick_size"], True)
+        return command(job, exit_side + "_MARKET", {"symbol": symbol, "quantity": quantity}, protection=protection, state=state)
+    target = tick_price(decision["target"], job["tick_size"], side != "SHORT")
     resting = [o for o in active if native is None or o["order_id"] != native["order_id"]]
-    correct = [o for o in resting if o.get("type") == "LIMIT" and o["quantity"] - o["filled_quantity"] == quantity and o.get("price") == target]
+    correct = [o for o in resting if o.get("side") == exit_side and o.get("type") == "LIMIT"
+               and o["quantity"] - o["filled_quantity"] == quantity and o.get("price") == target]
     enforced = float(Decimal(str(decision["highest_enforced_stop"])).quantize(Decimal("0.0001")))
     tag = text_tag({"p": key, "h": haircut, "s": enforced})
     if len(resting) == 1 and len(correct) == 1 and correct[0].get("text") == tag:
@@ -278,7 +289,7 @@ def position(job):
     if resting:
         return {**cancel(job, resting, "replace target only after terminal cancellation"), "state": state,
                 "native_stop": native, "protection": protection}
-    return command(job, "SELL_LIMIT", {"symbol": symbol, "quantity": quantity, "price": target, "text": tag},
+    return command(job, exit_side + "_LIMIT", {"symbol": symbol, "quantity": quantity, "price": target, "text": tag},
                    reason="establish one resting take-profit", state=state,
                    native_stop=native, protection=protection)
 

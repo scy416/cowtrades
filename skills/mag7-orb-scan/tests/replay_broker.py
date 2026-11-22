@@ -83,19 +83,35 @@ class ReplayBroker:
         unit = 100 if order["instrument"] in ("CALL", "PUT") else 1
         p = self.positions.get(order["symbol"])
         if order["side"] == "BUY":
-            if p is None:
-                p = self.positions[order["symbol"]] = {"quantity": 0, "side": "LONG", "instrument": order["instrument"],
-                       "underlying": order["underlying"], "fill_price": price, "entry_order_id": order["order_id"]}
-            old = p["quantity"]
-            p["fill_price"] = (old * p["fill_price"] + quantity * price) / (old + quantity)
-            p["quantity"] += quantity
-            self.cash -= quantity * price * unit
+            if p is not None and p["side"] == "SHORT":
+                if p["quantity"] < quantity:
+                    raise AssertionError("replay attempted an oversized cover")
+                p["quantity"] -= quantity
+                self.cash -= quantity * price * unit
+                self.realized += quantity * (p["fill_price"] - price) * unit
+            else:
+                if p is None:
+                    p = self.positions[order["symbol"]] = {"quantity": 0, "side": "LONG", "instrument": order["instrument"],
+                           "underlying": order["underlying"], "fill_price": price, "entry_order_id": order["order_id"]}
+                old = p["quantity"]
+                p["fill_price"] = (old * p["fill_price"] + quantity * price) / (old + quantity)
+                p["quantity"] += quantity
+                self.cash -= quantity * price * unit
         else:
-            if not p or p["quantity"] < quantity:
-                raise AssertionError("replay attempted an uncovered sell")
-            p["quantity"] -= quantity
-            self.cash += quantity * price * unit
-            self.realized += quantity * (price - p["fill_price"]) * unit
+            if p is None:
+                p = self.positions[order["symbol"]] = {"quantity": 0, "side": "SHORT", "instrument": order["instrument"],
+                       "underlying": order["underlying"], "fill_price": price, "entry_order_id": order["order_id"]}
+            if p["side"] == "LONG":
+                if p["quantity"] < quantity:
+                    raise AssertionError("replay attempted an oversized sell")
+                p["quantity"] -= quantity
+                self.cash += quantity * price * unit
+                self.realized += quantity * (price - p["fill_price"]) * unit
+            else:
+                old = p["quantity"]
+                p["fill_price"] = (old * p["fill_price"] + quantity * price) / (old + quantity)
+                p["quantity"] += quantity
+                self.cash += quantity * price * unit
         total = order["filled_quantity"]
         order["fill_price"] = (total * order.get("fill_price", 0) + quantity * price) / (total + quantity)
         order["filled_quantity"] += quantity
@@ -127,10 +143,15 @@ class ReplayBroker:
                  "underlying": underlying, "created_at": self.clock, "fees": 0}
         self.orders.append(order)
         quote = self.quotes[symbol]
+        covering = side == "BUY" and self.positions.get(symbol, {}).get("side") == "SHORT"
         if side == "BUY":
-            if order_type != "LIMIT":
+            if order_type != "LIMIT" and not covering:
                 raise AssertionError("unexpected market entry in replay")
-            self._fill(order, int(quantity * self.entry_fill_fraction), min(price, quote["ask"]))
+            if covering:
+                if order_type == "MARKET" or price >= quote["ask"]:
+                    self._fill(order, quantity, quote["ask"])
+            else:
+                self._fill(order, int(quantity * self.entry_fill_fraction), min(price, quote["ask"]))
         elif order_type == "MARKET" or (order_type == "LIMIT" and self.exit_limit_fills and price <= quote["bid"]):
             self._fill(order, quantity, quote["bid"])
         return order["order_id"]
@@ -157,4 +178,4 @@ class ReplayBroker:
         return {"fill": fill, "management": {"history_complete": True,
                 "bars_since_fill": [b for b in self.bars.get(p["symbol"], []) if not fill["time"] or timestamp(b["end"]) >= timestamp(fill["time"])],
                 "momentum_fading": False, "strong_fresh_signal": False, "setup_invalidated": False,
-                "highest_enforced_stop": max(stops) if stops else None}}
+                "highest_enforced_stop": (min if p.get("side") == "SHORT" else max)(stops) if stops else None}}

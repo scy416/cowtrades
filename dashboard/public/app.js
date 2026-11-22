@@ -214,7 +214,10 @@ function renderRoundTrips(s) {
         {},
         h("td", { text: `${t.ticker} ${t.side} ${num(t.qty)}` }),
         h("td", { text: `${priceText(t.entry_price)} (order ${t.entry_order_id ?? "—"})` }),
-        h("td", { class: "wrap", text: `${closeWord} at ${priceText(t.exit_price)}, ${t.exit_reason} (${t.exit_order_id ?? "—"})` }),
+        h("td", {
+          class: "wrap",
+          text: `${closeWord} at ${priceText(t.exit_price)}, ${t.exit_reason} (${t.exit_order_id ?? "—"})${t.extended ? " — extended hours" : ""}`,
+        }),
         h("td", { class: `num ${pnlClass(t.pnl)}`, text: `${t.pnl > 0 ? "+" : ""}${money(t.pnl)}` }),
       ),
     );
@@ -258,6 +261,7 @@ function renderOpenNow(s) {
         { label: "Entry", get: (r) => `${priceText(r.entry)} (order ${r.entry_order_id ?? "—"})` },
         { label: "Current stop", cls: "num", get: (r) => priceText(r.stop) },
         { label: "Target", cls: "num", get: (r) => priceText(r.target) },
+        { label: "Session", get: (r) => (r.overnight ? "overnight hold" : "intraday") },
         { label: "Ticket", get: (r) => r.ticket_id || "—" },
       ],
       rows,
@@ -269,6 +273,9 @@ function renderOpenNow(s) {
       ? `Positions from Guard's broker rebuild at ${src.at_et} · ${src.at_sgt} (${src.sources}). Stop is the latest reported level; target is the resting order at the broker.`
       : "No broker rebuild seen; reconstructed from ORDER/FILL/EXIT messages. Treat as provisional."
     : "";
+  if (rows.some((r) => r.overnight)) {
+    note.textContent += " Overnight hold means the position was opened on an earlier ET day; shorts are never held overnight.";
+  }
 }
 
 function renderRejections(s) {

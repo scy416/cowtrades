@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-22 — Part 3: session phases, extended hours, overnight holds, short mirror, carry
+
+- `lifecycle.mode()` now classifies every run: CLOSED (<04:00/≥20:00 ET, weekends, Nov 26), PREMARKET 04:00–09:30, ENTRY in the entry window, MANAGE between windows, OVERNIGHT 15:45–16:00 Mon–Thu except Nov 25, EXTENDED 16:00–20:00, FLATTEN from 15:45 ET Wed/Fri and 12:45 ET Nov 27. Entries only in ENTRY; CLOSED mutates nothing.
+- Runtime: outside regular hours every submit must be LIMIT (bid × 0.99 long exit, ask × 1.01 short cover), with exactly one re-price per cycle and no market fallback; `hold_overnight()` keeps only a profitable long with stop ≥ entry, trims to half by bid limit and re-protects; shorts and options close. FLATTEN (daily loss/drawdown included) always exits after a confirmed cancel.
+- SHORT is a real instrument: entry with chase guard, mirrored stop/target ladder, saved-stop `min` recovery, market cover; replay broker fills/ covers shorts with short cash and P&L. Never held overnight.
+- `risk.interest()` charges 6%/yr short and 4.8%/yr long notional from the actual fill time; `CARRY` events and `result()["carry"]`, subtracted from P&L read by the entry gate.
+- Rich IV call halves size and logs `RICH_IV`; spreads stay selection-only.
+- Dashboard: `open_now[].overnight`, `round_trips[].extended`, "Session" column and "— extended hours" on exits; fixed a parser bug that read a resting cover order ("BUY 72 @ 337.50") as a position.
+- Tests: python 350 (new part3 suite 11), dashboard 73. Prompts for Scout/Guard/Coordinator updated in `agents/` only.
+- Blocked: extended-hours and overnight schedule create + flatten cron update (`45 15 * * 1-5` → `45 15 * * 3,5`) refused by the auto-mode classifier; nothing scheduled, no order, no template or pin change.
+
 ## 2026-11-20 13:10 ET / 2026-11-21 02:10 SGT — Dashboard shows a cycle in flight and stops double-counting
 
 - Owner report: the page sat at 12:30 ET and the Fills table listed one AAPL fill twice (`16:15:00 qca` and `16:15:09 slack`, both `T-20261120-AAPL-01 AAPL 72 $347.94`).

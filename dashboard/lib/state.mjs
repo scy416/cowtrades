@@ -5,7 +5,9 @@ import {
   fmtSGT,
   inMarketHours,
   minutesBetween,
+  parts,
   slotOf,
+  TZ_ET,
   toDate,
 } from "./clock.mjs";
 import { expectedSlots, LIVE_SINCE_ISO, MISSED_GRACE_MINUTES } from "./schedules.mjs";
@@ -75,6 +77,14 @@ function sourceLabel(sources) {
   if (arr.length > 1) return "qca+slack";
   return arr[0];
 }
+
+const inRegularSession = (iso) => {
+  const d = toDate(iso);
+  if (!d) return true;
+  const p = parts(d, TZ_ET);
+  const mins = +p.hour * 60 + +p.minute;
+  return mins >= 570 && mins < (etDateKey(d) === "2026-11-27" ? 780 : 960);
+};
 
 function matchSlot(slots, at) {
   const t = at.getTime();
@@ -390,8 +400,11 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
 
   // A position still open at the end of the window, with the stop and target
   // held at the broker beside the round-trip it belongs to.
+  const reference = positions_source.at || runs[runs.length - 1]?.at || null;
+  const referenceDay = reference ? etDateKey(toDate(reference)) : null;
   const openNow = positions.map((p) => {
     const led = ledger.open.find((l) => l.ticker === p.ticker);
+    const openedDay = p.opened_at ? etDateKey(toDate(p.opened_at)) : null;
     return {
       ticker: p.ticker,
       side: p.side,
@@ -402,8 +415,13 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
       ticket_id: led?.ticket_id ?? p.ticket_id ?? null,
       entry_order_id: led?.entry_order_id ?? p.order_id ?? null,
       opened_at: p.opened_at ?? null,
+      overnight: Boolean(openedDay && referenceDay && openedDay < referenceDay),
     };
   });
+  const roundTrips = ledger.round_trips.map((t) => ({
+    ...t,
+    extended: Boolean(t.exit_at && !inRegularSession(t.exit_at)),
+  }));
 
   // --- pnl ---------------------------------------------------------------
   const realised = exits.reduce((s, e) => s + (e.pnl || 0), 0);
@@ -550,7 +568,7 @@ export function buildState({ liveRuns = [], testRuns = [], qca = {}, slack = {},
     positions,
     positions_source,
     open_now: openNow,
-    round_trips: ledger.round_trips,
+    round_trips: roundTrips,
     round_trip_total: ledger.day_total,
     orders: ledger.orders,
     fills: ledger.fills,

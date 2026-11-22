@@ -125,3 +125,45 @@ test("the report's own count does not decide the ledger", () => {
   assert.equal(state.counts.fills, 4);
   assert.equal(state.counts.exits, 2);
 });
+
+test("round trips and open positions carry the session and overnight tags", () => {
+  assert.deepEqual(state.round_trips.map((t) => t.extended), [false, false]);
+  const qca = runs
+    .filter((r) => r.source === "qca")
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const retime = (at, to) => ({ ...qca.find((r) => r.at === at), at: to });
+
+  const early = qca.filter((r) => r.at <= "2026-11-20T16:15:00Z");
+  const late = buildState({
+    liveRuns: [
+      ...early,
+      retime("2026-11-20T17:00:00Z", "2026-11-20T21:30:00Z"),
+      retime("2026-11-20T20:45:00Z", "2026-11-20T21:35:00Z"),
+      retime("2026-11-20T21:10:00Z", "2026-11-20T21:40:00Z"),
+    ],
+    now: new Date("2026-11-20T22:00:00Z"),
+  });
+  assert.equal(late.round_trips.length, 2);
+  assert.equal(late.round_trips.every((t) => t.extended), true);
+
+  const held = buildState({
+    liveRuns: [
+      qca.find((r) => r.at === "2026-11-20T16:15:00Z"),
+      qca.find((r) => r.at === "2026-11-20T17:00:00Z"),
+      retime("2026-11-20T18:30:00Z", "2026-11-24T14:45:00Z"),
+    ],
+    now: new Date("2026-11-24T15:00:00Z"),
+  });
+  assert.equal(held.open_now.length, 1);
+  assert.equal(held.open_now[0].overnight, true);
+
+  const sameDay = buildState({
+    liveRuns: [
+      qca.find((r) => r.at === "2026-11-20T16:15:00Z"),
+      qca.find((r) => r.at === "2026-11-20T18:30:00Z"),
+    ],
+    now: new Date("2026-11-20T19:00:00Z"),
+  });
+  assert.equal(sameDay.open_now.length, 1);
+  assert.equal(sameDay.open_now[0].overnight, false);
+});
