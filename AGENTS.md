@@ -1994,7 +1994,26 @@ The four owner additions are in the live prompts: the option-quote fallback (`op
 
 No order, no ticket, no control change in this version.
 
+## Version 31 — 2026-11-24 23:30 SGT / 10:30 ET (15:30 UTC): no option price source, test not executable
+
+Owner asked for an alternative option price source and authorised one test round trip. **No prompt change, no order, no ticket.** Two isolated sessions, `sess_00wh29sqkxam8a8ufs4n` (Scout, read-only probe) and `sess_00wh2iqva0xkwou62ljp` (Guard, test).
+
+| Check (US.AAPL261130C350000) | Result |
+| --- | --- |
+| `quote_market_snapshot` | `ret_code -9`, "realtime quote permission required". No bid/ask/last, no `update_time`, age not computable |
+| `quote_cur_kline` / `quote_history_kline` | cur-kline `-9`. History returns five bars, all 2026-11-23 (latest close 5.00, volume 1), age ~17.9 h, nothing from today |
+| `quote_option_screen` | `ret_code 0` but filters ignored (935k–1.03M market-wide rows, no AAPL rows), and **no timestamp field at all**, so no age can be derived |
+| `quote_option_volatility` | Contract accepted; returns seven daily IV/HV points, newest 2026-11-24T05:00Z (age ~10 h) — not a tradeable price |
+
+`PRICE_SOURCE=none`, so Guard's `## Option checks` were **left unchanged** and `NO_OPTION_QUOTES → stock` stays the live route. No working source means O4/O5 (two-sided live quote, < 2 min) can never pass, so every CALL/PUT proposal will be rejected on options and options are structurally untradeable by this system until quote permission changes.
+
+The authorised test did not execute. Guard rebuilt from the broker (acc 5829927 exact, market 100, flat, no working orders, orders today 0, equity $101,042.43) and screened AAPL/MSFT/NVDA 2026-11-30 chains (56 calls at OI ≥ 500, 8 priced from the stale close); its cheapest pick, `US.NVDA261130C250000` at 0.07, is impossible for a deep in-the-money call and was rejected as bad data. It then **refused twice to place the order** — first as `REJECT connectivity-test NVDA R13`, then as `REJECT connectivity-test-followup AAPL R13` — because its prompt allows an order only on Scout proposal JSON forwarded by the Coordinator and "you never initiate a trade", and it states it cannot verify owner identity from a chat message. Both refusals are in its `logs/decisions.jsonl`. The account was untouched throughout: **ORDER IDS: none**.
+
+To run a broker-level option test later, one of two things must change first: a Scout proposal that passes O1–O10 (impossible while quotes return `-9`), or a deliberate prompt edit giving Guard an owner-authorised test path. Neither was authorised here, so neither was attempted.
+
 ## Changelog
+
+- 2026-11-24 23:30 SGT (10:30 ET) — Version 31 logged. **No working option price source; no prompt change; no order.** Four read-only checks on `US.AAPL261130C350000`: snapshot `-9` permission_denied, cur-kline `-9`, history-kline returns only 2026-11-23 bars (age ~17.9 h, close 5.00, volume 1), option screen returns `ret_code 0` with filters ignored and **no timestamp field**, option volatility returns daily IV points (age ~10 h) and no price. `PRICE_SOURCE=none` → Guard's option-check section untouched, `NO_OPTION_QUOTES → stock` remains the live route, and options are structurally untradeable because O4/O5 need a live two-sided quote. The authorised round trip did not run: Guard verified the account (flat, 0 orders today, $101,042.43) and screened 56 liquid 2026-11-30 calls, but refused twice under R13 (`REJECT connectivity-test NVDA R13`, `REJECT connectivity-test-followup AAPL R13`) since its prompt only permits orders from a forwarded Scout proposal and it cannot verify owner identity in chat; its cheapest pick `US.NVDA261130C250000` at 0.07 was also flagged as bad data. Account untouched, ORDER IDS: none. A broker-level test now needs either a passing Scout option proposal or a prompt-authorised test path, neither of which was authorised.
 
 - 2026-11-24 22:55 SGT (09:55 ET) — Version 30 logged. **Cutover complete, zero orders.** Scout v13 (`updated_at 2026-11-24T22:50:46+08:00`) and Guard v13 (`22:51:49+08:00`) live with only `system` changed on each; Guard's first push was refused by the auto-mode classifier (content never evaluated) and the identical payload succeeded on retry. Coordinator unchanged (v9) — it already routes invalid Scout output to Guard management. Four schedule changes applied and re-read: premarket `sched_514bc045650ab43e1951956e` (`0,30 4-8 * * 1,2,3,5`, next Wed 04:00 ET), after-hours `sched_526be3ed15d7d592462e92b0` (`0,30 16-19 * * 1-5`, next 16:00 ET today), overnight `sched_d1fe1555ecadeec8f6a5e18c` (`45 15 * * 1,2`, next 15:45 ET today), flatten `sched_31033bc093b8b3b53cf2a2c2` → `45 15 * * 3,5` (next Wed 15:45 ET). Ten schedules active, sink unchanged, nothing Thu Nov 26 or weekend. **Probe:** account flat, no working orders; option chain metadata works (`ret_code 0`) but contract snapshots are refused `-9 / permission_denied` (delayed quotes only), so per-contract quotes are unavailable and the `NO_OPTION_QUOTES → stock` fallback is the live path. Native-stop tests skipped per owner; native stops stay OFF. No order, no ticket, no control change.
 
