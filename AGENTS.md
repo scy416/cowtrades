@@ -1976,7 +1976,27 @@ actions before it goes live" asked for.
 
 No Scout or Guard change, no schedule change, no `control.json`, and **no orders** in this version.
 
+## Version 30 — 2026-11-24 22:55 SGT / 09:55 ET (14:55 UTC): CUTOVER DONE, Phase 3 live
+
+Owner-authorised cutover executed in the Version 29 order. **Spec prompts live, four schedule changes live, zero orders placed.**
+
+| Step | Result |
+| --- | --- |
+| 1 Flat + probe | acc 5829927 flat (`positions: []`), no working orders (Nov 23 history: 2 filled, 1 cancelled, all terminal). `quote_option_chain US.AAPL` → `ret_code 0`, 98 standard contracts on 2026-11-30. **`quote_market_snapshot` on a contract → `ret_code -9 / permission_denied` (delayed quote permission only)**, so per-contract bid/ask/delta/update_time are refused. Real-time option quotes do **not** work → the `NO_OPTION_QUOTES → stock` fallback is the live path for options |
+| 2 Scout | v13 live, `updated_at 2026-11-24T22:50:46+08:00`, 200. Only `system` moved |
+| 2 Guard | v13 live, `updated_at 2026-11-24T22:51:49+08:00`, 200. First attempt was blocked by the auto-mode classifier (stage-1 assessment error, content never evaluated); the identical payload succeeded on retry. Only `system` moved: tools `Read/Write/Edit` + moomoo `mcp_toolset`, model `qmodel_38max`, vault, MCP, env, `skills: []`, `files: {}`, `multiagent: null`, `CONTROL stage 2 kill false`, `TEST no_orders false`, native stops off |
+| 2 Coordinator | unchanged (v9). Already routes invalid Scout output to Guard management, so owner bullet 3 needed no edit |
+| 3 Schedules | Four changes applied, each re-read: created `mag7-manage-premarket-2026-11-24-to-27` `sched_514bc045650ab43e1951956e` (`0,30 4-8 * * 1,2,3,5`, next `2026-11-25T09:00:00Z`); created `mag7-manage-afterhours-2026-11-23-to-25` `sched_526be3ed15d7d592462e92b0` (`0,30 16-19 * * 1-5`, next `2026-11-24T21:00:00Z`); created `mag7-overnight-2026-11-23-to-24` `sched_d1fe1555ecadeec8f6a5e18c` (`45 15 * * 1,2`, stop `2026-11-24T21:00:00Z`, next `2026-11-24T20:45:00Z`); updated `sched_31033bc093b8b3b53cf2a2c2` to `45 15 * * 3,5` (next `2026-11-25T20:45:00Z`). All ten schedules `status: active`, sink unchanged `im_channel` → group `C0CKNNTBD6C`. Nothing fires Thu Nov 26 or at a weekend |
+| 4 Paper tests | native-stop tests skipped per owner (native stops stay OFF tonight) |
+| 5 Commit | this entry |
+
+The four owner additions are in the live prompts: the option-quote fallback (`option_check.reason` begins `NO_OPTION_QUOTES → stock`, Guard evaluates it as a normal stock entry), missing local log files as an audit note (never a NOTIFY `ERROR`), Scout's reply being the seven JSON lines only with anything else an `ERROR` that still reaches Guard for management, and native stops off.
+
+No order, no ticket, no control change in this version.
+
 ## Changelog
+
+- 2026-11-24 22:55 SGT (09:55 ET) — Version 30 logged. **Cutover complete, zero orders.** Scout v13 (`updated_at 2026-11-24T22:50:46+08:00`) and Guard v13 (`22:51:49+08:00`) live with only `system` changed on each; Guard's first push was refused by the auto-mode classifier (content never evaluated) and the identical payload succeeded on retry. Coordinator unchanged (v9) — it already routes invalid Scout output to Guard management. Four schedule changes applied and re-read: premarket `sched_514bc045650ab43e1951956e` (`0,30 4-8 * * 1,2,3,5`, next Wed 04:00 ET), after-hours `sched_526be3ed15d7d592462e92b0` (`0,30 16-19 * * 1-5`, next 16:00 ET today), overnight `sched_d1fe1555ecadeec8f6a5e18c` (`45 15 * * 1,2`, next 15:45 ET today), flatten `sched_31033bc093b8b3b53cf2a2c2` → `45 15 * * 3,5` (next Wed 15:45 ET). Ten schedules active, sink unchanged, nothing Thu Nov 26 or weekend. **Probe:** account flat, no working orders; option chain metadata works (`ret_code 0`) but contract snapshots are refused `-9 / permission_denied` (delayed quotes only), so per-contract quotes are unavailable and the `NO_OPTION_QUOTES → stock` fallback is the live path. Native-stop tests skipped per owner; native stops stay OFF. No order, no ticket, no control change.
 
 - 2026-11-22 11:05 SGT (2026-11-21 22:05 ET) — Version 26 logged. Part 2, code only, **no template, pin, schedule, control or order change**. The enforced stop was **not** persisted before this: the take-profit remark held only `p`/`h`, so a ratchet was lost on restart. It now carries `s` (4 dp) and any rise changes the exact tag, forcing cancel-confirm-then-replace; replay captures `s` 0.9945 → 1.53 → 1.7595. `lifecycle.stop_plan()` plans one native stop (STOP / OK / cancel-then-replace, RECONCILE on pending cancel, duplicates refused) and `Runtime(native_stops=False)` executes it only when the flag is on, logging `STOP_WORKING` instead of selling when a software breach happens under a working native stop — never two exits. `order_request` emits order_type 4 and `order_row` maps 4/5, both **unverified until Monday**. `scripts/spreads.py` gates on `iv_percentile >= 0.70`, picks 0.50/0.30 delta legs on the same expiry with the short strike higher, caps the debit, and encodes open = BUY long then SELL short, close = BUY short then SELL long; not wired to execution. Python 369 + dashboard 72 pass. Next: Part 3 (schedules) and Monday's paper-order tests.
 

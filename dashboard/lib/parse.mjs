@@ -201,7 +201,15 @@ export function parseRun(text) {
       continue;
     }
     if ((m = line.match(RE.error))) {
-      out.notify.push({ type: "ERROR", what: m[1].trim(), detail: m[2].trim() });
+      const what = m[1].trim();
+      const detail = m[2].trim();
+      // Every scheduled run is a fresh sandbox (new_session), so Guard's own log
+      // files never exist at start; that is expected scaffolding, not a failure.
+      const scaffolding =
+        /^(?:local )?log files?\b.*\bmissing\b/i.test(what) ||
+        /^peak-equity log source missing\b/i.test(what) ||
+        /^decisions\.jsonl audit gap\b/i.test(what);
+      out.notify.push({ type: scaffolding ? "INFO" : "ERROR", what, detail });
       continue;
     }
     if ((m = line.match(RE.nostop))) {

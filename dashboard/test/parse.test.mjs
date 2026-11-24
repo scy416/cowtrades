@@ -153,6 +153,27 @@ test("rejections, errors, kill switches", () => {
   assert.equal(byType.R10.drawdown, "-5.20%");
 });
 
+// Each scheduled run is a fresh new_session, so Guard's own log files never exist
+// at start and peak equity falls back to max(100000, live equity). That scaffolding
+// is reported as INFO so the errors panel keeps only events that affect trading.
+test("missing-log-file scaffolding is INFO, real failures stay ERROR", () => {
+  const text = [
+    "ERROR log files missing at run start | decisions.jsonl/equity.json/tickets.json absent; created this run; no trading impact",
+    "ERROR local log files (decisions.jsonl, tickets.json, equity.json) missing at daily-report run | created this run",
+    "ERROR peak-equity log source missing | used live equity and starting capital",
+    "ERROR decisions.jsonl audit gap | no file-write tool bound this session",
+    "ERROR option market data degraded | realtime option quote permission required",
+    "ERROR Scout payload invalid | narrative not proposal JSON",
+    "ERROR clock skew | cycle_id 18:00:18Z vs market clock 18:13:28Z, skew 13.2 min",
+  ].join("\n");
+  const p = parseRun(text);
+  assert.equal(p.notify.filter((n) => n.type === "INFO").length, 4);
+  assert.deepEqual(
+    p.notify.filter((n) => n.type === "ERROR").map((n) => n.what),
+    ["option market data degraded", "Scout payload invalid", "clock skew"],
+  );
+});
+
 test("bullet and bold decoration from a relay is tolerated", () => {
   const p = parseRun("- **QUIET CYCLE** | cycle_id=2026-11-19T16:00:00Z | buys=0 | open_positions=1 | guard=not_called");
   assert.equal(p.status.type, "quiet");
