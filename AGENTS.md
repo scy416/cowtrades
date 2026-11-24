@@ -2011,7 +2011,23 @@ The authorised test did not execute. Guard rebuilt from the broker (acc 5829927 
 
 To run a broker-level option test later, one of two things must change first: a Scout proposal that passes O1–O10 (impossible while quotes return `-9`), or a deliberate prompt edit giving Guard an owner-authorised test path. Neither was authorised here, so neither was attempted.
 
+## Version 32 — 2026-11-25 01:15 SGT / 2026-11-24 12:15 ET (17:15 UTC): fresh Moomoo consent does not unlock option quotes
+
+Owner asked whether a brand-new Moomoo authorisation grants option quote access, and forbade touching `vault_00vuyztkv9hj44n7lmf7`.
+
+| Step | Result |
+| --- | --- |
+| Vault | `moo-mcp-2` created as `vault_00wh4vlv1wbnlc1pvi76` via `POST /api/v1/forward/vaults` (no MCP or console route exists; the web console returns 401 without the owner's login) |
+| OAuth | `POST /api/v1/cloud/oauth/start` with `mcp_server_url https://mcp.moomoo.com/mcp` returned a real `authorization_url` (PKCE S256, new `client_id f704c591-…`, scopes `quote:read quote:write trade:read trade:write accid:*`). Owner approved it; credential `vcred_00whc03kdy2v41s8b4ml` landed at 16:59:42Z with `expires_at` 18:59:42Z |
+| Probe | Throwaway template `OptionProbe` (`tmpl_f9a1d4091f817e6c14bf634f`, Read only, moomoo MCP with the 11 order tools disabled, `vault_ids` = `moo-mcp-2` only, no skill) → session `sess_00whc2sso6w3k3t41jqh`. `quote_market_snapshot ["US.AAPL261130C350000"]` → **`ret_code -9`, "realtime quote permission required"** |
+| Verdict | **Permission not enabled on the API.** A fresh consent with the full option scopes changes nothing; the grant is account data entitlement, not token freshness |
+| Cleanup | Credential deleted (`vault_credential_deleted`), vault deleted (`vault_deleted`) after archiving `OptionProbe` (409 "resource is still in use" until the template stopped referencing it). Vault list now shows only `vault_00vuyztkv9hj44n7lmf7`, `created_at`/`updated_at` still `2026-11-18T10:35:30Z` — never touched. Scout, Guard and the Coordinator still bind the original vault; no prompt, schedule, control or order state changed |
+
+Consequence unchanged from Version 31: `NO_OPTION_QUOTES → stock` is the live option route, and any CALL/PUT proposal will fail O4/O5.
+
 ## Changelog
+
+- 2026-11-25 01:15 SGT (12:15 ET) — Version 32 logged. Fresh Moomoo OAuth consent in an isolated vault still returns `-9`. Created `moo-mcp-2` (`vault_00wh4vlv1wbnlc1pvi76`), ran `oauth/start` (new PKCE challenge, scopes `quote:read quote:write trade:read trade:write accid:*`), owner approved, credential `vcred_00whc03kdy2v41s8b4ml` issued 16:59:42Z; a Read-only probe template bound to that vault alone then got `ret_code -9 "realtime quote permission required"` from `quote_market_snapshot US.AAPL261130C350000` in `sess_00whc2sso6w3k3t41jqh`. Verdict: permission not enabled on the API; a new token does not change it. Credential and vault deleted, probe template archived (a 409 "resource is still in use" cleared only after archiving it), original `vault_00vuyztkv9hj44n7lmf7` untouched and still the only vault, no prompt/schedule/control/order change, `NO_OPTION_QUOTES → stock` remains the live route.
 
 - 2026-11-24 23:30 SGT (10:30 ET) — Version 31 logged. **No working option price source; no prompt change; no order.** Four read-only checks on `US.AAPL261130C350000`: snapshot `-9` permission_denied, cur-kline `-9`, history-kline returns only 2026-11-23 bars (age ~17.9 h, close 5.00, volume 1), option screen returns `ret_code 0` with filters ignored and **no timestamp field**, option volatility returns daily IV points (age ~10 h) and no price. `PRICE_SOURCE=none` → Guard's option-check section untouched, `NO_OPTION_QUOTES → stock` remains the live route, and options are structurally untradeable because O4/O5 need a live two-sided quote. The authorised round trip did not run: Guard verified the account (flat, 0 orders today, $101,042.43) and screened 56 liquid 2026-11-30 calls, but refused twice under R13 (`REJECT connectivity-test NVDA R13`, `REJECT connectivity-test-followup AAPL R13`) since its prompt only permits orders from a forwarded Scout proposal and it cannot verify owner identity in chat; its cheapest pick `US.NVDA261130C250000` at 0.07 was also flagged as bad data. Account untouched, ORDER IDS: none. A broker-level test now needs either a passing Scout option proposal or a prompt-authorised test path, neither of which was authorised.
 
